@@ -28,8 +28,10 @@ const obterHeadersAuth = (comJson = false) => {
   const headers = {};
   if (comJson) headers['Content-Type'] = 'application/json';
   try {
-    const dados = JSON.parse(localStorage.getItem('otica_elos_dados_equipe') || '{}');
-    if (dados?.token) headers['Authorization'] = `Bearer ${dados.token}`;
+    const token =
+      localStorage.getItem('otica_elos_token') ||
+      JSON.parse(localStorage.getItem('otica_elos_dados_equipe') || '{}')?.token;
+    if (token) headers['Authorization'] = `Bearer ${token}`;
   } catch (e) {}
   return headers;
 };
@@ -342,7 +344,7 @@ export default function Clientes() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const imgBBKey = import.meta.env.VITE_IMGBB_API_KEY || '';
-  const baseUrl = import.meta.env.VITE_API_URL || 'https://elos-server.onrender.com/api';
+  const baseUrl = (import.meta.env.VITE_API_URL || 'https://elos-server.onrender.com/api').replace(/\/$/, '');
 
   const { data: clientes = [], isLoading: carregandoClientes } = useClientes();
   const { data: vendas = [], isLoading: carregandoVendas } = useVendas();
@@ -401,13 +403,23 @@ export default function Clientes() {
     }
 
     let salvouNoServidor = true;
+    let mensagemErro = 'Salva só neste aparelho (falha ao salvar no servidor).';
+
     try {
       const res = await fetch(`${baseUrl}/whatsapp/mensagens`, {
         method: 'POST',
         headers: obterHeadersAuth(true),
         body: JSON.stringify({ chave_pix_carne: chaveLimpa })
       });
-      if (!res.ok) salvouNoServidor = false;
+      if (!res.ok) {
+        salvouNoServidor = false;
+        const err = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          mensagemErro = 'Sessão expirada. Saia e faça login novamente no painel.';
+        } else if (err.error) {
+          mensagemErro = err.error;
+        }
+      }
     } catch (e) {
       salvouNoServidor = false;
     }
@@ -419,7 +431,7 @@ export default function Clientes() {
     if (salvouNoServidor) {
       mostrarToast('Chave PIX salva como padrão! ✅', 'sucesso');
     } else {
-      mostrarToast('Salva só neste aparelho (falha ao salvar no servidor).', 'erro');
+      mostrarToast(mensagemErro, 'erro');
     }
 
     if (vendaAguardandoCarne && clienteNoModal) {
@@ -442,7 +454,7 @@ export default function Clientes() {
   const mostrarToast = (mensagem, tipo = 'sucesso') => {
     setToast({ visivel: true, mensagem, tipo });
     setTimeout(() => {
-      setToast({ visivel: false, mensagem: '', tipo: 'sucesso' });
+      setToast({ visivel: false, mensagem, tipo: 'sucesso' });
     }, 3000);
   };
 

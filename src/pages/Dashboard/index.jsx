@@ -119,6 +119,11 @@ export default function Dashboard() {
 
   const [relatorioInicio, setRelatorioInicio] = useState('');
   const [relatorioFim, setRelatorioFim] = useState('');
+  const [filtrosRelatorio, setFiltrosRelatorio] = useState({
+    incluirVendas: false,
+    incluirRecebimentos: true,
+    incluirDespesas: true
+  });
 
   const [ocultarValores, setOcultarValores] = useState(true);
   const [dataAniversario, setDataAniversario] = useState(hojeStr);
@@ -131,6 +136,10 @@ export default function Dashboard() {
   const abrirModalReceber = (filtroInicial = 'todos') => {
     setFiltroReceber(filtroInicial);
     setModalTipo('receber');
+  };
+
+  const alternarFiltroRelatorio = (chave) => {
+    setFiltrosRelatorio((prev) => ({ ...prev, [chave]: !prev[chave] }));
   };
 
   useEffect(() => {
@@ -165,7 +174,7 @@ export default function Dashboard() {
   // --- PDF ---
   const handleGerarRelatorioSaude = () => {
     if (!relatorioInicio || !relatorioFim) {
-      mostrarToast('Selecione o período para emitir o balanço.', 'erro');
+      mostrarToast('Selecione o período para emitir o relatório.', 'erro');
       return;
     }
     if (relatorioInicio > relatorioFim) {
@@ -173,46 +182,83 @@ export default function Dashboard() {
       return;
     }
 
-    const entradasPeriodo = [];
-    vendas.forEach((v) => {
-      extrairRecebimentosDaVenda(v).forEach((rec) => {
-        if (rec.data >= relatorioInicio && rec.data <= relatorioFim) {
-          entradasPeriodo.push({
-            nome: rec.nome,
-            valor: rec.valor,
-            data: rec.data.split('-').reverse().join('/')
-          });
-        }
-      });
-    });
+    const { incluirVendas, incluirRecebimentos, incluirDespesas } = filtrosRelatorio;
+    if (!incluirVendas && !incluirRecebimentos && !incluirDespesas) {
+      mostrarToast('Selecione ao menos um filtro (Vendas, Recebimentos ou Despesas).', 'erro');
+      return;
+    }
 
-    const saidasPeriodo = despesas
-      .filter((d) => {
-        if (!d.paga || !d.vencimento) return false;
-        const vencIso = String(d.vencimento).split('T')[0];
-        return vencIso >= relatorioInicio && vencIso <= relatorioFim;
-      })
-      .map((d) => {
-        const vencIso = String(d.vencimento).split('T')[0];
-        return {
-          nome: d.descricao,
-          valor: arred(d.valor),
-          data: vencIso.split('-').reverse().join('/')
-        };
+    const vendasPeriodo = incluirVendas
+      ? vendas
+          .filter((v) => {
+            if (!v.dataVenda || ehAcordoRenegociacao(v)) return false;
+            const dataIso = String(v.dataVenda).split('T')[0];
+            return dataIso >= relatorioInicio && dataIso <= relatorioFim;
+          })
+          .map((v) => {
+            const dataIso = String(v.dataVenda).split('T')[0];
+            return {
+              nome: v.cliente,
+              produto: v.produto || '',
+              valor: arred(v.valorTotal),
+              data: dataIso.split('-').reverse().join('/'),
+              dataIso
+            };
+          })
+          .sort((a, b) => a.dataIso.localeCompare(b.dataIso))
+      : [];
+
+    const entradasPeriodo = [];
+    if (incluirRecebimentos) {
+      vendas.forEach((v) => {
+        extrairRecebimentosDaVenda(v).forEach((rec) => {
+          if (rec.data >= relatorioInicio && rec.data <= relatorioFim) {
+            entradasPeriodo.push({
+              nome: rec.nome,
+              valor: rec.valor,
+              data: rec.data.split('-').reverse().join('/'),
+              dataIso: rec.data
+            });
+          }
+        });
       });
+      entradasPeriodo.sort((a, b) => a.dataIso.localeCompare(b.dataIso));
+    }
+
+    const saidasPeriodo = incluirDespesas
+      ? despesas
+          .filter((d) => {
+            if (!d.paga || !d.vencimento) return false;
+            const vencIso = String(d.vencimento).split('T')[0];
+            return vencIso >= relatorioInicio && vencIso <= relatorioFim;
+          })
+          .map((d) => {
+            const vencIso = String(d.vencimento).split('T')[0];
+            return {
+              nome: d.descricao,
+              valor: arred(d.valor),
+              data: vencIso.split('-').reverse().join('/'),
+              dataIso: vencIso
+            };
+          })
+          .sort((a, b) => a.dataIso.localeCompare(b.dataIso))
+      : [];
 
     const dadosRelatorio = {
+      vendas: vendasPeriodo,
       entradas: entradasPeriodo,
       saidas: saidasPeriodo,
+      totalVendas: arred(vendasPeriodo.reduce((acc, i) => acc + i.valor, 0)),
       totalEntradas: arred(entradasPeriodo.reduce((acc, i) => acc + i.valor, 0)),
-      totalSaidas: arred(saidasPeriodo.reduce((acc, i) => acc + i.valor, 0))
+      totalSaidas: arred(saidasPeriodo.reduce((acc, i) => acc + i.valor, 0)),
+      filtros: { ...filtrosRelatorio }
     };
 
     gerarPDFSaudeFinanceira(dadosRelatorio, {
       inicio: relatorioInicio.split('-').reverse().join('/'),
       fim: relatorioFim.split('-').reverse().join('/')
     });
-    mostrarToast('Balanço gerado com sucesso!', 'sucesso');
+    mostrarToast('Relatório gerado com sucesso!', 'sucesso');
   };
 
   // --- ANIVERSARIANTES ---
@@ -390,6 +436,11 @@ export default function Dashboard() {
       : modalTipo === 'entradas'
         ? detalhesEntradas
         : detalhesDespesas;
+
+  const nenhumFiltroRelatorio =
+    !filtrosRelatorio.incluirVendas &&
+    !filtrosRelatorio.incluirRecebimentos &&
+    !filtrosRelatorio.incluirDespesas;
 
   return (
     <div className="min-h-screen bg-elos-fundo p-4 md:p-10 font-sans text-elos-texto relative">
@@ -725,7 +776,7 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* SAÚDE FINANCEIRA PDF */}
+              {/* SAÚDE FINANCEIRA PDF COM FILTROS */}
               <div className="bg-white p-6 rounded-4xl shadow-soft border-t-8 border-blue-600 flex flex-col justify-between h-full">
                 <h3 className="font-tradicional text-xl text-elos-verde mb-4 flex items-center gap-2">🏥 Emitir Balanço PDF</h3>
                 <div className="flex flex-col gap-4">
@@ -739,8 +790,58 @@ export default function Dashboard() {
                       <input type="date" className="w-full p-2 bg-elos-fundo rounded-xl border-none text-sm" value={relatorioFim} onChange={(e) => setRelatorioFim(e.target.value)} />
                     </div>
                   </div>
-                  <button type="button" onClick={handleGerarRelatorioSaude} className="bg-elos-verde hover:bg-elos-verde/90 text-white px-6 py-3 rounded-xl text-sm font-bold shadow-md w-full transition-transform active:scale-95">
-                    📊 Baixar Relatório DRE
+
+                  {/* FILTROS DO RELATÓRIO */}
+                  <div>
+                    <label className="text-[10px] font-black text-gray-400 uppercase ml-1 block mb-2">
+                      Incluir no Relatório
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => alternarFiltroRelatorio('incluirVendas')}
+                        className={`py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all flex items-center justify-center gap-1.5 ${
+                          filtrosRelatorio.incluirVendas
+                            ? 'bg-elos-verde text-white border-elos-verde shadow-xs'
+                            : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-elos-bege/50'
+                        }`}
+                      >
+                        <span>{filtrosRelatorio.incluirVendas ? '✓' : '+'}</span> Vendas
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => alternarFiltroRelatorio('incluirRecebimentos')}
+                        className={`py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all flex items-center justify-center gap-1.5 ${
+                          filtrosRelatorio.incluirRecebimentos
+                            ? 'bg-green-700 text-white border-green-700 shadow-xs'
+                            : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-green-300'
+                        }`}
+                      >
+                        <span>{filtrosRelatorio.incluirRecebimentos ? '✓' : '+'}</span> Receb.
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => alternarFiltroRelatorio('incluirDespesas')}
+                        className={`py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all flex items-center justify-center gap-1.5 ${
+                          filtrosRelatorio.incluirDespesas
+                            ? 'bg-red-700 text-white border-red-700 shadow-xs'
+                            : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-red-300'
+                        }`}
+                      >
+                        <span>{filtrosRelatorio.incluirDespesas ? '✓' : '+'}</span> Despesas
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleGerarRelatorioSaude}
+                    disabled={nenhumFiltroRelatorio}
+                    className="bg-elos-verde hover:bg-elos-verde/90 disabled:opacity-40 disabled:cursor-not-allowed text-white px-6 py-3 rounded-xl text-sm font-bold shadow-md w-full transition-transform active:scale-95"
+                  >
+                    📊 Baixar Relatório PDF
                   </button>
                 </div>
               </div>

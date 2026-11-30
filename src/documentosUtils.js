@@ -458,89 +458,223 @@ export const gerarPDFDocumento = async (dados, tipo = 'recibo') => {
 };
 
 // ==========================================
-// 2. RELATÓRIO DE SAÚDE FINANCEIRA
+// 2. RELATÓRIO DE SAÚDE FINANCEIRA (COM FILTROS)
 // ==========================================
 export const gerarPDFSaudeFinanceira = (dadosRelatorio, periodo) => {
   const doc = new jsPDF();
   const verdeElos = [29, 48, 38];
+  const verdeReceb = [21, 128, 61];
+  const vermelhoSaida = [198, 40, 40];
   const margemEsq = 20;
+  const margemDir = 190;
+  const larguraUtil = 170;
   let y = 20;
 
+  const filtros = dadosRelatorio.filtros || {
+    incluirVendas: false,
+    incluirRecebimentos: true,
+    incluirDespesas: true
+  };
+
+  const vendasLista = dadosRelatorio.vendas || [];
+  const entradasLista = dadosRelatorio.entradas || [];
+  const saidasLista = dadosRelatorio.saidas || [];
+
+  const totalVendas = Number(dadosRelatorio.totalVendas || 0);
+  const totalEntradas = Number(dadosRelatorio.totalEntradas || 0);
+  const totalSaidas = Number(dadosRelatorio.totalSaidas || 0);
+
+  const verificarQuebra = (alturaNecessaria = 10) => {
+    if (y + alturaNecessaria > 275) {
+      doc.addPage();
+      y = 20;
+    }
+  };
+
+  // --- CABEÇALHO ---
+  doc.setTextColor(verdeElos[0], verdeElos[1], verdeElos[2]);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
-  doc.text("Ótica Elos - Saúde Financeira", 105, y, { align: "center" });
-  
-  y += 8;
+  doc.text("Ótica Elos - Relatório Financeiro", 105, y, { align: "center" });
+
+  y += 7;
+  doc.setTextColor(60, 60, 60);
   doc.setFontSize(10);
   doc.setFont("helvetica", "normal");
-  doc.text("Período Analisado: " + periodo.inicio + " até " + periodo.fim, 105, y, { align: "center" });
+  doc.text(`Período Analisado: ${periodo.inicio} até ${periodo.fim}`, 105, y, { align: "center" });
 
-  y += 12;
-  doc.setFillColor(verdeElos[0], verdeElos[1], verdeElos[2]);
-  doc.rect(margemEsq, y, 170, 8, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.text("ENTRADAS (Recebimentos)", margemEsq + 3, y + 5.5);
-  
-  y += 13;
-  doc.setTextColor(0, 0, 0);
-  doc.setFontSize(9);
-  doc.text("Origem / Cliente", margemEsq, y);
-  doc.text("Valor", 185, y, { align: "right" });
-  y += 2;
-  doc.line(margemEsq, y, 190, y);
-  y += 6;
+  const filtrosAtivos = [
+    filtros.incluirVendas && "Vendas",
+    filtros.incluirRecebimentos && "Recebimentos",
+    filtros.incluirDespesas && "Despesas"
+  ].filter(Boolean).join(" • ");
 
-  dadosRelatorio.entradas.forEach(item => {
-    doc.text(String(item.nome || "").substring(0, 55), margemEsq, y);
-    doc.text(formatarMoedaPDF(item.valor), 185, y, { align: "right" });
+  y += 5.5;
+  doc.setFontSize(8.5);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Filtros aplicados: ${filtrosAtivos}`, 105, y, { align: "center" });
+
+  y += 10;
+
+  // Função auxiliar para renderizar cada tabela
+  const desenharSecao = ({ titulo, corHeader, labelColuna, itens, prefixoValor = "", textoVazio }) => {
+    verificarQuebra(26);
+
+    doc.setFillColor(corHeader[0], corHeader[1], corHeader[2]);
+    doc.rect(margemEsq, y, larguraUtil, 8, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text(titulo, margemEsq + 3, y + 5.5);
+
+    y += 13;
+    doc.setTextColor(40, 40, 40);
+    doc.setFontSize(8.5);
+    doc.setFont("helvetica", "bold");
+    doc.text("Data", margemEsq, y);
+    doc.text(labelColuna, margemEsq + 22, y);
+    doc.text("Valor", margemDir - 2, y, { align: "right" });
+
+    y += 2;
+    doc.setDrawColor(210, 210, 210);
+    doc.line(margemEsq, y, margemDir, y);
     y += 6;
-    if (y > 270) { doc.addPage(); y = 20; }
-  });
 
-  y += 8;
-  doc.setFillColor(198, 40, 40);
-  doc.rect(margemEsq, y, 170, 8, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.text("SAÍDAS (Despesas Pagas)", margemEsq + 3, y + 5.5);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
 
-  y += 13;
-  doc.setTextColor(0, 0, 0);
-  doc.text("Descrição", margemEsq, y);
-  doc.text("Valor", 185, y, { align: "right" });
-  y += 2;
-  doc.line(margemEsq, y, 190, y);
-  y += 6;
+    if (itens.length === 0) {
+      doc.setTextColor(140, 140, 140);
+      doc.setFont("helvetica", "italic");
+      doc.text(textoVazio, margemEsq, y);
+      doc.setFont("helvetica", "normal");
+      y += 10;
+      return;
+    }
 
-  dadosRelatorio.saidas.forEach(item => {
-    doc.text(String(item.nome || "").substring(0, 55), margemEsq, y);
-    doc.text("- " + formatarMoedaPDF(item.valor), 185, y, { align: "right" });
+    itens.forEach((item) => {
+      verificarQuebra(7);
+      doc.setTextColor(80, 80, 80);
+      doc.text(String(item.data || "--/--/----"), margemEsq, y);
+
+      doc.setTextColor(20, 20, 20);
+      const descricao = item.produto
+        ? `${item.nome || ""} (${item.produto})`
+        : String(item.nome || "");
+      doc.text(descricao.substring(0, 56), margemEsq + 22, y);
+
+      doc.text(`${prefixoValor}${formatarMoedaPDF(item.valor)}`, margemDir - 2, y, { align: "right" });
+      y += 6;
+    });
+
     y += 6;
-    if (y > 270) { doc.addPage(); y = 20; }
-  });
+  };
 
-  y += 12;
-  if (y + 30 > 280) { doc.addPage(); y = 20; }
+  // --- SEÇÃO 1: VENDAS ---
+  if (filtros.incluirVendas) {
+    desenharSecao({
+      titulo: `VENDAS (Novos Contratos — ${vendasLista.length})`,
+      corHeader: verdeElos,
+      labelColuna: "Cliente / Produto",
+      itens: vendasLista,
+      textoVazio: "Nenhuma venda registrada neste período."
+    });
+  }
+
+  // --- SEÇÃO 2: RECEBIMENTOS ---
+  if (filtros.incluirRecebimentos) {
+    desenharSecao({
+      titulo: `ENTRADAS (Recebimentos em Caixa — ${entradasLista.length})`,
+      corHeader: verdeReceb,
+      labelColuna: "Origem / Cliente",
+      itens: entradasLista,
+      textoVazio: "Nenhum recebimento registrado neste período."
+    });
+  }
+
+  // --- SEÇÃO 3: DESPESAS ---
+  if (filtros.incluirDespesas) {
+    desenharSecao({
+      titulo: `SAÍDAS (Despesas Pagas — ${saidasLista.length})`,
+      corHeader: vermelhoSaida,
+      labelColuna: "Descrição",
+      itens: saidasLista,
+      prefixoValor: "- ",
+      textoVazio: "Nenhuma despesa paga neste período."
+    });
+  }
+
+  // --- RESUMO DINÂMICO ---
+  const linhasResumo = [];
+
+  if (filtros.incluirVendas) {
+    linhasResumo.push({
+      label: "Total de Vendas (Bruto):",
+      valor: formatarMoedaPDF(totalVendas),
+      cor: verdeElos,
+      negrito: !filtros.incluirRecebimentos && !filtros.incluirDespesas
+    });
+  }
+
+  if (filtros.incluirRecebimentos) {
+    linhasResumo.push({
+      label: "Total de Recebimentos (Caixa):",
+      valor: formatarMoedaPDF(totalEntradas),
+      cor: verdeReceb,
+      negrito: !filtros.incluirVendas && !filtros.incluirDespesas
+    });
+  }
+
+  if (filtros.incluirDespesas) {
+    linhasResumo.push({
+      label: "Total de Despesas Pagas:",
+      valor: `- ${formatarMoedaPDF(totalSaidas)}`,
+      cor: vermelhoSaida,
+      negrito: !filtros.incluirVendas && !filtros.incluirRecebimentos
+    });
+  }
+
+  if (filtros.incluirRecebimentos && filtros.incluirDespesas) {
+    const saldoReal = totalEntradas - totalSaidas;
+    linhasResumo.push({
+      label: "LUCRO / SALDO LÍQUIDO REAL:",
+      valor: formatarMoedaPDF(saldoReal),
+      cor: saldoReal >= 0 ? verdeElos : vermelhoSaida,
+      negrito: true,
+      destaque: true
+    });
+  } else if (filtros.incluirVendas && filtros.incluirDespesas && !filtros.incluirRecebimentos) {
+    const saldoVendas = totalVendas - totalSaidas;
+    linhasResumo.push({
+      label: "SALDO (VENDAS - DESPESAS):",
+      valor: formatarMoedaPDF(saldoVendas),
+      cor: saldoVendas >= 0 ? verdeElos : vermelhoSaida,
+      negrito: true,
+      destaque: true
+    });
+  }
+
+  const alturaResumo = (linhasResumo.length * 7.5) + 10;
+  verificarQuebra(alturaResumo + 6);
 
   doc.setFillColor(245, 245, 245);
-  doc.roundedRect(margemEsq, y, 170, 26, 2, 2, "F");
-  doc.setTextColor(0, 0, 0);
-  doc.setFontSize(10.5);
-  doc.text("Total de Entradas:", margemEsq + 5, y + 7);
-  doc.text(formatarMoedaPDF(dadosRelatorio.totalEntradas), 185, y + 7, { align: "right" });
-  
-  doc.text("Total de Saídas:", margemEsq + 5, y + 14);
-  doc.setTextColor(198, 40, 40);
-  doc.text("- " + formatarMoedaPDF(dadosRelatorio.totalSaidas), 185, y + 14, { align: "right" });
-  
-  const saldo = dadosRelatorio.totalEntradas - dadosRelatorio.totalSaidas;
-  doc.setTextColor(saldo >= 0 ? verdeElos[0] : 198, saldo >= 0 ? verdeElos[1] : 40, saldo >= 0 ? verdeElos[2] : 40);
-  doc.setFont("helvetica", "bold");
-  doc.text("LUCRO / SALDO LÍQUIDO REAL:", margemEsq + 5, y + 22);
-  doc.text(formatarMoedaPDF(saldo), 185, y + 22, { align: "right" });
+  doc.roundedRect(margemEsq, y, larguraUtil, alturaResumo, 2, 2, "F");
 
-  doc.save("Saude_Financeira_" + periodo.inicio.replace(/\//g, '-') + ".pdf");
+  let yRes = y + 8;
+  linhasResumo.forEach((linha) => {
+    if (linha.destaque) {
+      doc.setDrawColor(210, 210, 210);
+      doc.line(margemEsq + 4, yRes - 4.5, margemDir - 4, yRes - 4.5);
+    }
+    doc.setFont("helvetica", linha.negrito ? "bold" : "normal");
+    doc.setFontSize(linha.destaque ? 10.5 : 9.5);
+    doc.setTextColor(linha.cor[0], linha.cor[1], linha.cor[2]);
+    doc.text(linha.label, margemEsq + 5, yRes);
+    doc.text(linha.valor, margemDir - 5, yRes, { align: "right" });
+    yRes += 7.5;
+  });
+
+  doc.save(`Relatorio_Financeiro_${periodo.inicio.replace(/\//g, '-')}.pdf`);
 };
 
 // ==========================================
