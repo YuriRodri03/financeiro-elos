@@ -458,7 +458,7 @@ export const gerarPDFDocumento = async (dados, tipo = 'recibo') => {
 };
 
 // ==========================================
-// 2. RELATÓRIO DE SAÚDE FINANCEIRA (LAYOUT EXECUTIVO COM FILTROS)
+// 2. RELATÓRIO DE SAÚDE FINANCEIRA (LAYOUT EXECUTIVO + DIVISÃO MENSAL)
 // ==========================================
 export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
   const doc = new jsPDF();
@@ -471,6 +471,34 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
   const margemDir = 195;
   const larguraUtil = 180;
   let y = 16;
+
+  const MESES_PDF = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+  ];
+
+  const extrairChaveMes = (item) => {
+    if (item?.dataIso && /^\d{4}-\d{2}/.test(item.dataIso)) {
+      return item.dataIso.slice(0, 7);
+    }
+    const partes = String(item?.data || "").split("/");
+    if (partes.length === 3) {
+      return `${partes[2]}-${partes[1].padStart(2, "0")}`;
+    }
+    return "0000-00";
+  };
+
+  const chaveMesDeBR = (dataBR) => {
+    const p = String(dataBR || "").split("/");
+    return p.length === 3 ? `${p[2]}-${p[1].padStart(2, "0")}` : "";
+  };
+
+  const formatarMesAno = (chave) => {
+    const [ano, mes] = String(chave).split("-");
+    const idx = Number(mes) - 1;
+    if (idx >= 0 && idx < 12) return `${MESES_PDF[idx]}/${ano}`;
+    return chave;
+  };
 
   const filtros = dadosRelatorio.filtros || {
     incluirVendas: false,
@@ -485,6 +513,17 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
   const totalVendas = Number(dadosRelatorio.totalVendas || 0);
   const totalEntradas = Number(dadosRelatorio.totalEntradas || 0);
   const totalSaidas = Number(dadosRelatorio.totalSaidas || 0);
+
+  // Coleta todos os meses presentes nos dados ativos
+  const conjuntoMeses = new Set();
+  if (filtros.incluirVendas) vendasLista.forEach((i) => conjuntoMeses.add(extrairChaveMes(i)));
+  if (filtros.incluirRecebimentos) entradasLista.forEach((i) => conjuntoMeses.add(extrairChaveMes(i)));
+  if (filtros.incluirDespesas) saidasLista.forEach((i) => conjuntoMeses.add(extrairChaveMes(i)));
+
+  const mesesOrdenados = Array.from(conjuntoMeses).filter((m) => m !== "0000-00").sort();
+  const multiMes =
+    chaveMesDeBR(periodo.inicio) !== chaveMesDeBR(periodo.fim) ||
+    mesesOrdenados.length > 1;
 
   const logoImg = await carregarImagem("/favicon.png");
 
@@ -525,7 +564,7 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
   doc.setLineWidth(0.6);
   doc.line(margemEsq, y, margemDir, y);
 
-  // --- CARDS DE RESUMO NO TOPO ---
+  // --- CARDS DE RESUMO GERAL NO TOPO ---
   const cards = [];
   if (filtros.incluirVendas) {
     cards.push({
@@ -582,7 +621,6 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
     doc.setLineWidth(0.3);
     doc.roundedRect(xCard, y, larguraCard, alturaCard, 2, 2, "FD");
 
-    // Tarja colorida no topo do card
     doc.setFillColor(card.cor[0], card.cor[1], card.cor[2]);
     doc.rect(xCard, y, larguraCard, 1.8, "F");
 
@@ -603,7 +641,151 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
 
   y += alturaCard + 10;
 
-  // --- AUXILIAR DE TABELA COM QUEBRA DE LINHA E ALTURA DINÂMICA ---
+  // --- TABELA DE RESUMO MÊS A MÊS (QUANDO O PERÍODO PASSA DE 1 MÊS) ---
+  if (multiMes && mesesOrdenados.length > 0) {
+    const colunasResumo = [];
+    if (filtros.incluirVendas) colunasResumo.push({ id: "vendas", titulo: "VENDAS", cor: verdeElos });
+    if (filtros.incluirRecebimentos) colunasResumo.push({ id: "entradas", titulo: "RECEBIMENTOS", cor: verdeReceb });
+    if (filtros.incluirDespesas) colunasResumo.push({ id: "saidas", titulo: "DESPESAS", cor: vermelhoSaida });
+    if (filtros.incluirRecebimentos && filtros.incluirDespesas) {
+      colunasResumo.push({ id: "saldoCaixa", titulo: "SALDO LÍQUIDO", cor: verdeElos });
+    } else if (filtros.incluirVendas && filtros.incluirDespesas && !filtros.incluirRecebimentos) {
+      colunasResumo.push({ id: "saldoVendas", titulo: "VENDAS - DESP.", cor: verdeElos });
+    }
+
+    const xInicioNums = 62;
+    const larguraColNum = (margemDir - xInicioNums) / colunasResumo.length;
+
+    const desenharHeaderResumoMensal = () => {
+      doc.setFillColor(242, 241, 237);
+      doc.rect(margemEsq, y, larguraUtil, 7, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(90, 90, 90);
+      doc.text("MÊS / ANO", margemEsq + 3, y + 4.8);
+      colunasResumo.forEach((col, i) => {
+        const xCol = xInicioNums + (i + 1) * larguraColNum - 2;
+        doc.text(col.titulo, xCol, y + 4.8, { align: "right" });
+      });
+      y += 7;
+      doc.setDrawColor(220, 220, 220);
+      doc.setLineWidth(0.3);
+      doc.line(margemEsq, y, margemDir, y);
+    };
+
+    doc.setFillColor(60, 72, 65);
+    doc.roundedRect(margemEsq, y, larguraUtil, 8.5, 1.5, 1.5, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text(`RESUMO COMPARATIVO MÊS A MÊS (${mesesOrdenados.length} MESES)`, margemEsq + 4, y + 5.8);
+    y += 10;
+
+    desenharHeaderResumoMensal();
+
+    mesesOrdenados.forEach((chave, idx) => {
+      if (y + 8 > 274) {
+        doc.addPage();
+        y = 18;
+        desenharHeaderResumoMensal();
+      }
+
+      const vMes = vendasLista.filter((i) => extrairChaveMes(i) === chave).reduce((s, i) => s + Number(i.valor || 0), 0);
+      const eMes = entradasLista.filter((i) => extrairChaveMes(i) === chave).reduce((s, i) => s + Number(i.valor || 0), 0);
+      const sMes = saidasLista.filter((i) => extrairChaveMes(i) === chave).reduce((s, i) => s + Number(i.valor || 0), 0);
+
+      if (idx % 2 === 1) {
+        doc.setFillColor(249, 248, 246);
+        doc.rect(margemEsq, y, larguraUtil, 7.5, "F");
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8);
+      doc.setTextColor(40, 40, 40);
+      doc.text(formatarMesAno(chave), margemEsq + 3, y + 5);
+
+      colunasResumo.forEach((col, i) => {
+        const xCol = xInicioNums + (i + 1) * larguraColNum - 2;
+        let val = 0;
+        let texto = "";
+        let cor = col.cor;
+
+        if (col.id === "vendas") {
+          val = vMes;
+          texto = formatarMoedaPDF(val);
+        } else if (col.id === "entradas") {
+          val = eMes;
+          texto = formatarMoedaPDF(val);
+        } else if (col.id === "saidas") {
+          val = sMes;
+          texto = val > 0 ? `- ${formatarMoedaPDF(val)}` : formatarMoedaPDF(0);
+        } else if (col.id === "saldoCaixa") {
+          val = eMes - sMes;
+          texto = formatarMoedaPDF(val);
+          cor = val >= 0 ? verdeElos : vermelhoSaida;
+        } else if (col.id === "saldoVendas") {
+          val = vMes - sMes;
+          texto = formatarMoedaPDF(val);
+          cor = val >= 0 ? verdeElos : vermelhoSaida;
+        }
+
+        doc.setFont("helvetica", col.id.startsWith("saldo") ? "bold" : "normal");
+        doc.setFontSize(8);
+        doc.setTextColor(cor[0], cor[1], cor[2]);
+        doc.text(texto, xCol, y + 5, { align: "right" });
+      });
+
+      y += 7.5;
+      doc.setDrawColor(236, 236, 236);
+      doc.setLineWidth(0.2);
+      doc.line(margemEsq, y, margemDir, y);
+    });
+
+    // Linha Total Geral do Resumo Mensal
+    if (y + 10 > 276) {
+      doc.addPage();
+      y = 18;
+    }
+    doc.setFillColor(240, 238, 232);
+    doc.rect(margemEsq, y, larguraUtil, 8, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(30, 30, 30);
+    doc.text("TOTAL DO PERÍODO", margemEsq + 3, y + 5.3);
+
+    colunasResumo.forEach((col, i) => {
+      const xCol = xInicioNums + (i + 1) * larguraColNum - 2;
+      let val = 0;
+      let texto = "";
+      let cor = col.cor;
+
+      if (col.id === "vendas") {
+        val = totalVendas;
+        texto = formatarMoedaPDF(val);
+      } else if (col.id === "entradas") {
+        val = totalEntradas;
+        texto = formatarMoedaPDF(val);
+      } else if (col.id === "saidas") {
+        val = totalSaidas;
+        texto = val > 0 ? `- ${formatarMoedaPDF(val)}` : formatarMoedaPDF(0);
+      } else if (col.id === "saldoCaixa") {
+        val = totalEntradas - totalSaidas;
+        texto = formatarMoedaPDF(val);
+        cor = val >= 0 ? verdeElos : vermelhoSaida;
+      } else if (col.id === "saldoVendas") {
+        val = totalVendas - totalSaidas;
+        texto = formatarMoedaPDF(val);
+        cor = val >= 0 ? verdeElos : vermelhoSaida;
+      }
+
+      doc.setTextColor(cor[0], cor[1], cor[2]);
+      doc.text(texto, xCol, y + 5.3, { align: "right" });
+    });
+
+    y += 15;
+  }
+
+  // --- AUXILIAR DE TABELA DETALHADA (COM AGRUPAMENTO MENSAL AUTOMÁTICO) ---
   const desenharCabecalhoColunas = (labelColuna) => {
     doc.setFillColor(242, 241, 237);
     doc.rect(margemEsq, y, larguraUtil, 7, "F");
@@ -648,85 +830,132 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
       return;
     }
 
-    const larguraDesc = 116; // De x=43 até x=159 (sobram 36mm livres para o Valor)
+    const larguraDesc = 116;
 
-    itens.forEach((item, idx) => {
-      let nomeLinhas = [];
-      let prodLinhas = [];
-      let alturaLinha = 9;
+    // Monta grupos: por mês (quando multiMes) ou grupo único
+    const grupos = multiMes
+      ? Array.from(
+          itens.reduce((mapa, item) => {
+            const k = extrairChaveMes(item);
+            if (!mapa.has(k)) mapa.set(k, []);
+            mapa.get(k).push(item);
+            return mapa;
+          }, new Map()).entries()
+        ).sort((a, b) => a[0].localeCompare(b[0]))
+      : [[null, itens]];
 
-      if (modoVenda) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(8.5);
-        nomeLinhas = doc.splitTextToSize(String(item.nome || "CLIENTE").toUpperCase(), larguraDesc);
+    grupos.forEach(([chaveMes, itensGrupo]) => {
+      if (chaveMes) {
+        const subtotalMes = itensGrupo.reduce((s, i) => s + Number(i.valor || 0), 0);
 
-        if (item.produto) {
-          doc.setFont("helvetica", "normal");
-          doc.setFontSize(7.5);
-          prodLinhas = doc.splitTextToSize(String(item.produto), larguraDesc);
+        if (y + 20 > 274) {
+          doc.addPage();
+          y = 18;
+          desenharCabecalhoColunas(labelColuna);
         }
 
-        const alturaTexto = (nomeLinhas.length * 4.2) + (prodLinhas.length * 3.8) + (prodLinhas.length > 0 ? 1.5 : 0);
-        alturaLinha = Math.max(10, alturaTexto + 5);
-      } else {
+        // Faixa separadora do mês
+        doc.setFillColor(238, 240, 236);
+        doc.rect(margemEsq, y, larguraUtil, 7.5, "F");
+        doc.setFillColor(corHeader[0], corHeader[1], corHeader[2]);
+        doc.rect(margemEsq, y, 2, 7.5, "F");
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(40, 40, 40);
+        doc.text(
+          `${formatarMesAno(chaveMes).toUpperCase()} (${itensGrupo.length} ${itensGrupo.length === 1 ? "item" : "itens"})`,
+          margemEsq + 5,
+          y + 5.1
+        );
+
+        doc.setTextColor(corHeader[0], corHeader[1], corHeader[2]);
+        doc.text(
+          `Subtotal mês: ${prefixoValor}${formatarMoedaPDF(subtotalMes)}`,
+          margemDir - 3,
+          y + 5.1,
+          { align: "right" }
+        );
+
+        y += 7.5;
+        doc.setDrawColor(222, 222, 222);
+        doc.setLineWidth(0.25);
+        doc.line(margemEsq, y, margemDir, y);
+      }
+
+      itensGrupo.forEach((item, idx) => {
+        let nomeLinhas = [];
+        let prodLinhas = [];
+        let alturaLinha = 9;
+
+        if (modoVenda) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(8.5);
+          nomeLinhas = doc.splitTextToSize(String(item.nome || "CLIENTE").toUpperCase(), larguraDesc);
+
+          if (item.produto) {
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7.5);
+            prodLinhas = doc.splitTextToSize(String(item.produto), larguraDesc);
+          }
+
+          const alturaTexto = (nomeLinhas.length * 4.2) + (prodLinhas.length * 3.8) + (prodLinhas.length > 0 ? 1.5 : 0);
+          alturaLinha = Math.max(10, alturaTexto + 5);
+        } else {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(8.5);
+          nomeLinhas = doc.splitTextToSize(String(item.nome || ""), larguraDesc);
+          alturaLinha = Math.max(8.5, (nomeLinhas.length * 4.2) + 4.5);
+        }
+
+        if (y + alturaLinha > 274) {
+          doc.addPage();
+          y = 18;
+          desenharCabecalhoColunas(labelColuna);
+        }
+
+        if (idx % 2 === 1) {
+          doc.setFillColor(249, 248, 246);
+          doc.rect(margemEsq, y, larguraUtil, alturaLinha, "F");
+        }
+
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        nomeLinhas = doc.splitTextToSize(String(item.nome || ""), larguraDesc);
-        alturaLinha = Math.max(8.5, (nomeLinhas.length * 4.2) + 4.5);
-      }
+        doc.setFontSize(8);
+        doc.setTextColor(100, 100, 100);
+        doc.text(String(item.data || "--/--/----"), margemEsq + 3, y + 5.5);
 
-      // Quebra de página repetindo o cabeçalho das colunas
-      if (y + alturaLinha > 274) {
-        doc.addPage();
-        y = 18;
-        desenharCabecalhoColunas(labelColuna);
-      }
+        if (modoVenda) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(8.5);
+          doc.setTextColor(30, 30, 30);
+          doc.text(nomeLinhas, margemEsq + 28, y + 5.2);
 
-      // Fundo zebrado suave
-      if (idx % 2 === 1) {
-        doc.setFillColor(249, 248, 246);
-        doc.rect(margemEsq, y, larguraUtil, alturaLinha, "F");
-      }
+          if (prodLinhas.length > 0) {
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7.5);
+            doc.setTextColor(110, 110, 110);
+            doc.text(prodLinhas, margemEsq + 28, y + 5.2 + (nomeLinhas.length * 4.2) + 0.5);
+          }
+        } else {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(8.5);
+          doc.setTextColor(30, 30, 30);
+          doc.text(nomeLinhas, margemEsq + 28, y + 5.5);
+        }
 
-      // Data
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.setTextColor(100, 100, 100);
-      doc.text(String(item.data || "--/--/----"), margemEsq + 3, y + 5.5);
-
-      // Cliente / Descrição (+ Produto na linha de baixo em Vendas)
-      if (modoVenda) {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(8.5);
-        doc.setTextColor(30, 30, 30);
-        doc.text(nomeLinhas, margemEsq + 28, y + 5.2);
+        doc.setTextColor(corHeader[0], corHeader[1], corHeader[2]);
+        doc.text(`${prefixoValor}${formatarMoedaPDF(item.valor)}`, margemDir - 3, y + 5.5, { align: "right" });
 
-        if (prodLinhas.length > 0) {
-          doc.setFont("helvetica", "normal");
-          doc.setFontSize(7.5);
-          doc.setTextColor(110, 110, 110);
-          doc.text(prodLinhas, margemEsq + 28, y + 5.2 + (nomeLinhas.length * 4.2) + 0.5);
-        }
-      } else {
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        doc.setTextColor(30, 30, 30);
-        doc.text(nomeLinhas, margemEsq + 28, y + 5.5);
-      }
-
-      // Valor
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
-      doc.setTextColor(corHeader[0], corHeader[1], corHeader[2]);
-      doc.text(`${prefixoValor}${formatarMoedaPDF(item.valor)}`, margemDir - 3, y + 5.5, { align: "right" });
-
-      y += alturaLinha;
-      doc.setDrawColor(236, 236, 236);
-      doc.setLineWidth(0.2);
-      doc.line(margemEsq, y, margemDir, y);
+        y += alturaLinha;
+        doc.setDrawColor(236, 236, 236);
+        doc.setLineWidth(0.2);
+        doc.line(margemEsq, y, margemDir, y);
+      });
     });
 
-    // Barra de subtotal da seção
+    // Barra de total geral da seção
     if (y + 10 > 276) {
       doc.addPage();
       y = 18;
@@ -736,7 +965,7 @@ export const gerarPDFSaudeFinanceira = async (dadosRelatorio, periodo) => {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(60, 60, 60);
-    doc.text(`Subtotal (${itens.length} ${itens.length === 1 ? "item" : "itens"}):`, margemEsq + 3, y + 5.4);
+    doc.text(`Total Geral (${itens.length} ${itens.length === 1 ? "item" : "itens"}):`, margemEsq + 3, y + 5.4);
     doc.setTextColor(corHeader[0], corHeader[1], corHeader[2]);
     doc.text(`${prefixoValor}${formatarMoedaPDF(totalSecao)}`, margemDir - 3, y + 5.4, { align: "right" });
 
