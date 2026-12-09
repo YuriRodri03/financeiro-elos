@@ -1,6 +1,66 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// =======================================================
+// ÍCONES VETORIAIS FINOS
+// =======================================================
+const IconArrowLeft = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </svg>
+);
+
+const IconEye = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const IconEyeOff = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </svg>
+);
+
+const IconClose = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
+const IconCheck = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+const IconAlert = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <line x1="12" y1="16" x2="12.01" y2="16" />
+  </svg>
+);
+
+const IconShield = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    <polyline points="9 12 11 14 15 10" />
+  </svg>
+);
+
+const IconSpinner = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={`animate-spin ${className}`}>
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.25" />
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+  </svg>
+);
+
 export default function Login({ onLogin }) {
   const navigate = useNavigate();
   const API_URL = import.meta.env.VITE_API_URL || 'https://elos-server.onrender.com/api';
@@ -21,6 +81,7 @@ export default function Login({ onLogin }) {
     nome: '', cpf: '', dataNascimento: '', telefone: '', email: '', endereco: '', senha: '', confirmarSenha: ''
   });
   const [modoAtivacao, setModoAtivacao] = useState(false);
+  const [consultandoCpf, setConsultandoCpf] = useState(false);
   const ultimoCpfConsultado = useRef('');
 
   // RECUPERAÇÃO VIA E-MAIL
@@ -32,10 +93,12 @@ export default function Login({ onLogin }) {
 
   const [toast, setToast] = useState({ visivel: false, mensagem: '', tipo: 'erro' });
   const toastTimerRef = useRef(null);
+  const redirectTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
     };
   }, []);
 
@@ -74,7 +137,7 @@ export default function Login({ onLogin }) {
       navigate('/loja');
     } else {
       mostrarToast(mensagem, 'sucesso');
-      setTimeout(() => navigate('/loja'), 1000);
+      redirectTimerRef.current = setTimeout(() => navigate('/loja'), 900);
     }
   };
 
@@ -127,7 +190,7 @@ export default function Login({ onLogin }) {
       if (resCli.ok) {
         const cliente = await resCli.json();
         const primeiroNome = String(cliente.nome || '').split(' ')[0] || 'cliente';
-        finalizarLoginCliente(cliente, `Bem-vindo(a), ${primeiroNome}!`);
+        finalizarLoginCliente(cliente, `Bem-vindo(a), ${primeiroNome}.`);
       } else {
         const dados = await resCli.json().catch(() => ({}));
         if (resCli.status === 401) {
@@ -148,6 +211,7 @@ export default function Login({ onLogin }) {
     if (cpfLimpo.length !== 11) return;
 
     ultimoCpfConsultado.current = cpfLimpo;
+    setConsultandoCpf(true);
     try {
       const res = await fetch(`${API_URL}/clientes/status-cpf/${cpfLimpo}`);
       if (!res.ok) return;
@@ -156,17 +220,21 @@ export default function Login({ onLogin }) {
       if (ultimoCpfConsultado.current !== cpfLimpo) return;
 
       if (data.existe && data.temSenha) {
-        mostrarToast('Você já possui uma conta online! Faça login.', 'erro');
+        mostrarToast('Você já possui uma conta online. Faça login abaixo.', 'erro');
         setModoAtivacao(false);
         setModo('LOGIN');
         setLoginEmail(cpfDigitado);
       } else if (data.existe) {
         setModoAtivacao(true);
-        mostrarToast('Encontramos seu cadastro da loja física! Confirme sua data de nascimento e crie uma senha.', 'sucesso');
+        mostrarToast('Cadastro da loja física encontrado. Confirme sua data de nascimento e crie uma senha.', 'sucesso');
       } else {
         setModoAtivacao(false);
       }
-    } catch {}
+    } catch {
+      // Silencioso: permite continuar o cadastro normalmente
+    } finally {
+      if (ultimoCpfConsultado.current === cpfLimpo) setConsultandoCpf(false);
+    }
   };
 
   const handleCadastroCompleto = async (e) => {
@@ -204,7 +272,7 @@ export default function Login({ onLogin }) {
 
       if (resCadastro.ok) {
         const clienteSalvo = await resCadastro.json();
-        finalizarLoginCliente(clienteSalvo, 'Conta configurada! Redirecionando...');
+        finalizarLoginCliente(clienteSalvo, 'Conta configurada. Redirecionando...');
       } else {
         const errData = await resCadastro.json().catch(() => ({}));
         mostrarToast(errData.error || 'Falha ao registrar cadastro.', 'erro');
@@ -228,7 +296,7 @@ export default function Login({ onLogin }) {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setEtapaRecuperacao(2);
-        mostrarToast('Se o e-mail estiver cadastrado, você receberá um código de 6 dígitos em instantes.', 'sucesso');
+        mostrarToast('Se o e-mail estiver cadastrado, enviaremos um código de 6 dígitos em instantes.', 'sucesso');
       } else {
         mostrarToast(data.error || 'Não foi possível enviar o código. Tente novamente.', 'erro');
       }
@@ -259,7 +327,7 @@ export default function Login({ onLogin }) {
       const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
-        mostrarToast('Senha redefinida com sucesso! Você já pode fazer login.', 'sucesso');
+        mostrarToast('Senha redefinida com sucesso. Você já pode entrar.', 'sucesso');
         setModo('LOGIN');
         setLoginEmail(recuperaEmail);
         setLoginSenha('');
@@ -278,271 +346,504 @@ export default function Login({ onLogin }) {
     }
   };
 
+  const inputBase = 'w-full px-4 py-3 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] transition-colors text-sm text-[#1d3026] placeholder:text-gray-400';
+  const labelBase = 'text-[10px] font-semibold text-gray-500 uppercase tracking-[0.16em] block';
+
   return (
-    <div className="min-h-screen relative flex items-center justify-center p-4 sm:p-6 lg:p-10 font-sans overflow-hidden bg-gradient-to-br from-[#2a4537] via-[#1d3026] to-[#0a140f]">
+    <div className="min-h-screen relative flex flex-col justify-between p-4 sm:p-6 lg:p-10 font-sans bg-[#14231b] text-[#1d3026] selection:bg-[#c5a880] selection:text-[#14231b]">
+      <style>{`
+        @keyframes fadeUp {
+          0% { opacity: 0; transform: translateY(14px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
 
-      <button
-        type="button"
-        onClick={() => navigate('/loja')}
-        className="absolute top-6 left-6 z-50 flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur-md text-white px-5 py-3 rounded-2xl border border-white/10 transition-all font-black uppercase text-[10px] tracking-widest shadow-lg group"
-      >
-        <span className="group-hover:-translate-x-1 transition-transform">←</span>
-        Voltar para a Loja
-      </button>
+      {/* Moldura arquitetônica sutil */}
+      <div className="pointer-events-none fixed inset-3 sm:inset-5 border border-[#c5a880]/15 rounded-xl z-0" />
 
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-[#3a5a48] rounded-full blur-[120px] opacity-30"></div>
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-[#15241c] rounded-full blur-[100px] opacity-80"></div>
-      </div>
-
+      {/* TOAST FLUTUANTE */}
       {toast.visivel && (
-        <div className="fixed top-6 z-50 animate-in fade-in slide-in-from-top-4 duration-300 px-4 w-full max-w-md">
-          <div className={`p-4 rounded-2xl shadow-2xl flex items-center gap-3 border ${toast.tipo === 'erro' ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'}`}>
-            <span className="text-xl">{toast.tipo === 'erro' ? '⚠️' : '✨'}</span>
-            <p className="text-xs font-bold tracking-wide">{toast.mensagem}</p>
+        <div className="fixed top-6 right-6 z-50 max-w-sm w-[calc(100%-3rem)] animate-[fadeUp_0.25s_ease_forwards]">
+          <div className={`px-5 py-3.5 rounded-xl shadow-2xl border flex items-center justify-between gap-3 ${
+            toast.tipo === 'erro'
+              ? 'bg-[#8B2635] text-white border-white/20'
+              : 'bg-[#1d3026] text-[#F7F4EE] border-[#c5a880]/50'
+          }`}>
+            <div className="flex items-center gap-2.5">
+              {toast.tipo === 'erro' ? <IconAlert className="w-4 h-4 flex-shrink-0" /> : <IconCheck className="w-4 h-4 text-[#c5a880] flex-shrink-0" />}
+              <p className="text-xs font-medium leading-snug">{toast.mensagem}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast({ visivel: false, mensagem: '', tipo: 'erro' })}
+              aria-label="Fechar aviso"
+              className="text-white/70 hover:text-white flex-shrink-0"
+            >
+              <IconClose className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
 
-      <div className={`relative z-10 w-full ${modo === 'CADASTRO' ? 'max-w-2xl' : 'max-w-md'} bg-white rounded-3xl shadow-2xl overflow-hidden transition-all duration-500`}>
-        <div className="pt-10 pb-6 px-8 flex flex-col items-center bg-white border-b border-gray-100 relative">
-          <img src="/favicon.png" alt="Ótica Elos" className="w-16 h-16 mb-4 object-contain drop-shadow-sm" />
-          <h1 className="font-tradicional text-3xl sm:text-4xl text-[#1d3026] italic font-bold tracking-tight text-center">Ótica Elos</h1>
-          <p className="text-[10px] uppercase tracking-widest text-[#c5a880] font-black mt-2 text-center">
-            {modo === 'RECUPERAR' ? 'Recuperação Segura' : 'Portal de Acesso Integrado'}
-          </p>
+      {/* BARRA SUPERIOR */}
+      <header className="relative z-10 w-full max-w-5xl mx-auto flex items-center justify-between pt-2 pb-6">
+        <button
+          type="button"
+          onClick={() => navigate('/loja')}
+          className="inline-flex items-center gap-2 text-[#e6d0a7] hover:text-white text-[11px] uppercase tracking-[0.18em] font-medium transition-colors group"
+        >
+          <IconArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+          Voltar para a Loja
+        </button>
 
-          {modo !== 'RECUPERAR' && (
-            <div className="flex w-full p-1 bg-gray-50 rounded-xl mt-6 border border-gray-100">
-              <button type="button" onClick={() => setModo('LOGIN')} className={`flex-1 py-3 text-[11px] font-black uppercase tracking-wider rounded-lg transition-all duration-300 ${modo === 'LOGIN' ? 'bg-white text-[#1d3026] shadow-sm border border-gray-200/50' : 'text-gray-400 hover:text-[#1d3026]'}`}>Fazer Login</button>
-              <button type="button" onClick={() => setModo('CADASTRO')} className={`flex-1 py-3 text-[11px] font-black uppercase tracking-wider rounded-lg transition-all duration-300 ${modo === 'CADASTRO' ? 'bg-white text-[#1d3026] shadow-sm border border-gray-200/50' : 'text-gray-400 hover:text-[#1d3026]'}`}>Novo Cadastro</button>
-            </div>
-          )}
-        </div>
+        <span className="text-[10px] uppercase tracking-[0.22em] text-[#F7F4EE]/50 hidden sm:inline">
+          Acesso Integrado
+        </span>
+      </header>
 
-        {modo === 'LOGIN' && (
-          <form onSubmit={handleLogin} className="p-8 sm:p-10 space-y-6 animate-in fade-in duration-300">
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">E-mail, CPF ou Usuário</label>
-              <input type="text" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="cliente@email.com" required className="w-full px-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20 outline-none transition-all text-sm text-gray-800 placeholder:text-gray-400" />
-            </div>
+      {/* CARD EDITORIAL PRINCIPAL */}
+      <main className="relative z-10 flex-1 flex items-center justify-center py-2">
+        <div className={`w-full ${modo === 'CADASTRO' ? 'max-w-4xl' : 'max-w-3xl'} bg-[#F7F4EE] rounded-2xl shadow-2xl overflow-hidden border border-[#c5a880]/25 grid grid-cols-1 lg:grid-cols-12 transition-all duration-300 animate-[fadeUp_0.35s_ease_forwards]`}>
 
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-end">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Senha</label>
-                <button type="button" onClick={() => { setModo('RECUPERAR'); setEtapaRecuperacao(1); }} className="text-[10px] text-[#c5a880] hover:text-[#b0946d] font-bold uppercase tracking-widest underline underline-offset-2 transition-colors">Esqueceu a senha?</button>
-              </div>
-              <div className="relative">
-                <input
-                  type={mostrarSenhaLogin ? 'text' : 'password'}
-                  value={loginSenha}
-                  onChange={(e) => setLoginSenha(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="w-full px-5 py-4 pr-12 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20 outline-none transition-all text-sm text-gray-800 placeholder:text-gray-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMostrarSenhaLogin(!mostrarSenhaLogin)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-sm focus:outline-none"
-                  title={mostrarSenhaLogin ? 'Ocultar senha' : 'Ver senha'}
-                >
-                  {mostrarSenhaLogin ? '🙈' : '👁️'}
-                </button>
-              </div>
-            </div>
-
-            <button type="submit" disabled={carregando} className="w-full bg-[#1d3026] hover:bg-[#2a4537] text-white font-bold py-4 rounded-xl shadow-[#1d3026]/20 shadow-lg transition-all duration-300 active:scale-[0.98] mt-2 text-[11px] uppercase tracking-widest">
-              {carregando ? 'Processando...' : 'Acessar Conta'}
-            </button>
-          </form>
-        )}
-
-        {modo === 'CADASTRO' && (
-          <form onSubmit={handleCadastroCompleto} className="p-8 sm:p-10 space-y-5 animate-in slide-in-from-right duration-300 max-h-[75vh] overflow-y-auto">
-            {modoAtivacao ? (
-              <div className="bg-emerald-100/70 p-4 rounded-xl border border-emerald-300 text-center">
-                <p className="text-xs text-emerald-900 font-medium"><strong className="font-black">Cadastro da loja encontrado!</strong> Para sua segurança, confirme sua <strong>data de nascimento</strong> e crie uma senha para ativar o acesso online.</p>
-              </div>
-            ) : (
-              <div className="bg-emerald-50/50 p-4 rounded-xl border border-emerald-100 text-center">
-                <p className="text-xs text-emerald-800 font-medium">Crie sua conta. <strong className="font-black">Já é cliente da loja física?</strong> Digite seu CPF para ativar seu acesso!</p>
-              </div>
-            )}
-
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">CPF *</label>
-                  <input
-                    type="text"
-                    value={formCadastro.cpf}
-                    onChange={(e) => {
-                      const novoCpf = aplicarMascaraCpf(e.target.value);
-                      setFormCadastro({ ...formCadastro, cpf: novoCpf });
-                      if (novoCpf.replace(/\D/g, '').length === 11) {
-                        handleVerificarCpf(novoCpf);
-                      } else {
-                        ultimoCpfConsultado.current = '';
-                        setModoAtivacao(false);
-                      }
-                    }}
-                    placeholder="000.000.000-00"
-                    required
-                    className={`w-full px-4 py-3.5 border rounded-xl outline-none transition-all text-sm ${modoAtivacao ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-gray-50 border-gray-200 focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20'}`}
-                  />
+          {/* COLUNA ESQUERDA: IDENTIDADE DA MARCA (Desktop) */}
+          <aside className="hidden lg:flex lg:col-span-5 bg-[#1d3026] text-[#F7F4EE] p-10 flex-col justify-between border-r border-[#c5a880]/20">
+            <div className="space-y-6">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full border border-[#c5a880]/40 bg-[#14231b] flex items-center justify-center">
+                  <img src="/favicon.png" alt="Ótica Elos" className="w-5 h-5 object-contain" />
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Data Nascimento *</label>
-                  <input type="date" value={formCadastro.dataNascimento} onChange={(e) => setFormCadastro({ ...formCadastro, dataNascimento: e.target.value })} required className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm text-gray-700 focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20" />
+                <div>
+                  <span className="font-tradicional italic text-xl text-white block leading-none">Ótica Elos</span>
+                  <span className="text-[9px] uppercase tracking-[0.22em] text-[#c5a880] block mt-1">Boutique Óptica</span>
                 </div>
               </div>
 
-              {!modoAtivacao && (
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Nome Completo *</label>
-                  <input type="text" value={formCadastro.nome} onChange={(e) => setFormCadastro({ ...formCadastro, nome: e.target.value })} placeholder="Ex: Maria Clara Fernandes" required className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20" />
+              <div className="h-px w-14 bg-[#c5a880]/40" />
+
+              <div className="space-y-3 pt-2">
+                <h2 className="font-tradicional italic text-3xl text-white leading-snug">
+                  {modo === 'LOGIN' && 'Acompanhe seus pedidos e receitas.'}
+                  {modo === 'CADASTRO' && 'Sua conta online integrada à loja física.'}
+                  {modo === 'RECUPERAR' && 'Recupere seu acesso com segurança.'}
+                </h2>
+                <p className="text-xs text-[#F7F4EE]/70 leading-relaxed">
+                  {modo === 'LOGIN' && 'Acesse seu histórico de compras, acompanhe a montagem das suas lentes e finalize novas reservas com agilidade.'}
+                  {modo === 'CADASTRO' && 'Já comprou na nossa unidade da Bela Vista? Basta informar seu CPF para localizar e ativar seu cadastro.'}
+                  {modo === 'RECUPERAR' && 'Enviaremos um código temporário de 6 dígitos para o e-mail vinculado à sua conta.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-8 border-t border-white/10 space-y-2.5 text-[11px] text-[#F7F4EE]/65">
+              <div className="flex items-center gap-2 text-[#e6d0a7]">
+                <IconShield className="w-4 h-4 flex-shrink-0" />
+                <span className="uppercase tracking-[0.14em] text-[10px] font-semibold">Ambiente Protegido</span>
+              </div>
+              <p>Rua Viriato Ribeiro, 321A — Bela Vista, Fortaleza</p>
+            </div>
+          </aside>
+
+          {/* COLUNA DIREITA: FORMULÁRIO */}
+          <section className="lg:col-span-7 bg-[#F7F4EE] flex flex-col justify-between">
+            {/* Cabeçalho do formulário */}
+            <div className="px-6 sm:px-9 pt-8 pb-5 border-b border-[#1d3026]/10 bg-white">
+              <div className="flex items-center gap-3 lg:hidden mb-5">
+                <div className="w-9 h-9 rounded-full bg-[#1d3026] flex items-center justify-center">
+                  <img src="/favicon.png" alt="Ótica Elos" className="w-5 h-5 object-contain" />
+                </div>
+                <div>
+                  <span className="font-tradicional italic text-xl text-[#1d3026] block leading-none">Ótica Elos</span>
+                  <span className="text-[9px] uppercase tracking-[0.2em] text-[#8b7355] block mt-0.5">Boutique Óptica</span>
+                </div>
+              </div>
+
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#8b7355] font-semibold">
+                {modo === 'RECUPERAR' ? 'Recuperação de Senha' : 'Área do Cliente & Equipe'}
+              </p>
+              <h1 className="font-tradicional italic text-2xl sm:text-3xl text-[#1d3026] mt-1">
+                {modo === 'LOGIN' && 'Entrar na sua conta'}
+                {modo === 'CADASTRO' && (modoAtivacao ? 'Ativar cadastro existente' : 'Criar nova conta')}
+                {modo === 'RECUPERAR' && (etapaRecuperacao === 1 ? 'Redefinir senha' : 'Validar código')}
+              </h1>
+
+              {modo !== 'RECUPERAR' && (
+                <div className="flex w-full p-1 bg-[#EFECE5] rounded-lg mt-5 border border-[#1d3026]/10">
+                  <button
+                    type="button"
+                    onClick={() => setModo('LOGIN')}
+                    className={`flex-1 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] rounded-md transition-colors ${
+                      modo === 'LOGIN'
+                        ? 'bg-[#1d3026] text-[#F7F4EE]'
+                        : 'text-[#1d3026]/65 hover:text-[#1d3026]'
+                    }`}
+                  >
+                    Entrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModo('CADASTRO')}
+                    className={`flex-1 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] rounded-md transition-colors ${
+                      modo === 'CADASTRO'
+                        ? 'bg-[#1d3026] text-[#F7F4EE]'
+                        : 'text-[#1d3026]/65 hover:text-[#1d3026]'
+                    }`}
+                  >
+                    Novo Cadastro
+                  </button>
                 </div>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Celular *</label>
-                <input type="tel" value={formCadastro.telefone} onChange={(e) => setFormCadastro({ ...formCadastro, telefone: aplicarMascaraTelefone(e.target.value) })} placeholder="(85) 90000-0000" required className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">E-mail *</label>
-                <input type="email" value={formCadastro.email} onChange={(e) => setFormCadastro({ ...formCadastro, email: e.target.value })} placeholder="exemplo@email.com" required className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20" />
-              </div>
-            </div>
-
-            {!modoAtivacao && (
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Endereço Completo</label>
-                <input type="text" value={formCadastro.endereco} onChange={(e) => setFormCadastro({ ...formCadastro, endereco: e.target.value })} placeholder="Rua, Número, Bairro - Cidade" className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20" />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-100">
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Criar Senha *</label>
-                <div className="relative">
+            {/* MODO LOGIN */}
+            {modo === 'LOGIN' && (
+              <form onSubmit={handleLogin} className="p-6 sm:p-9 space-y-5">
+                <div className="space-y-1.5">
+                  <label htmlFor="login-identificador" className={labelBase}>E-mail, CPF ou Usuário</label>
                   <input
-                    type={mostrarSenhaCadastro ? 'text' : 'password'}
-                    value={formCadastro.senha}
-                    onChange={(e) => setFormCadastro({ ...formCadastro, senha: e.target.value })}
-                    placeholder="Mínimo 6 dígitos"
+                    id="login-identificador"
+                    type="text"
+                    autoComplete="username"
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="cliente@email.com ou 000.000.000-00"
                     required
-                    className="w-full px-4 py-3.5 pr-12 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20"
+                    className={inputBase}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setMostrarSenhaCadastro(!mostrarSenhaCadastro)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs focus:outline-none"
-                  >
-                    {mostrarSenhaCadastro ? '🙈' : '👁️'}
-                  </button>
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Confirmar Senha *</label>
-                <input
-                  type={mostrarSenhaCadastro ? 'text' : 'password'}
-                  value={formCadastro.confirmarSenha}
-                  onChange={(e) => setFormCadastro({ ...formCadastro, confirmarSenha: e.target.value })}
-                  placeholder="Repita sua senha"
-                  required
-                  className="w-full px-4 py-3.5 bg-gray-50 border border-gray-200 rounded-xl outline-none transition-all text-sm focus:bg-white focus:border-[#1d3026] focus:ring-2 focus:ring-[#1d3026]/20"
-                />
-              </div>
-            </div>
-
-            <button type="submit" disabled={carregando} className="w-full bg-[#1d3026] hover:bg-[#2a4537] text-white font-bold py-4 rounded-xl shadow-md transition-all duration-300 active:scale-[0.98] mt-4 text-[11px] uppercase tracking-widest">
-              {carregando ? 'Salvando...' : (modoAtivacao ? 'Ativar Acesso e Entrar' : 'Finalizar Cadastro')}
-            </button>
-          </form>
-        )}
-
-        {modo === 'RECUPERAR' && (
-          <form onSubmit={etapaRecuperacao === 1 ? handleSolicitarCodigoEmail : handleSalvarNovaSenha} className="p-8 sm:p-10 space-y-6 animate-in slide-in-from-left duration-300">
-
-            {etapaRecuperacao === 1 ? (
-              <>
-                <div className="bg-[#c5a880]/10 p-4 rounded-xl border border-[#c5a880]/30 text-center mb-2">
-                  <p className="text-xs text-[#9d7d54] font-medium">Digite o e-mail cadastrado na sua conta. Se ele existir, enviaremos um código de 6 dígitos para você redefinir sua senha.</p>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Seu E-mail</label>
-                  <input type="email" value={recuperaEmail} onChange={(e) => setRecuperaEmail(e.target.value)} placeholder="exemplo@email.com" required className="w-full px-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] outline-none text-sm" />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200 text-center mb-2">
-                  <p className="text-xs text-emerald-800 font-bold uppercase tracking-wider">Verifique seu e-mail</p>
-                  <p className="text-[10px] text-emerald-700 mt-1">Se <strong>{recuperaEmail}</strong> estiver cadastrado, o código chegará em instantes (olhe também o Spam).</p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Código de 6 dígitos</label>
-                  <input type="text" inputMode="numeric" value={codigoDigitado} onChange={(e) => setCodigoDigitado(e.target.value.replace(/\D/g, ''))} placeholder="000000" maxLength="6" required className="w-full px-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] outline-none text-center tracking-[0.5em] text-lg font-bold text-[#1d3026]" />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Nova Senha</label>
+                  <div className="flex justify-between items-center">
+                    <label htmlFor="login-senha" className={labelBase}>Senha</label>
+                    <button
+                      type="button"
+                      onClick={() => { setModo('RECUPERAR'); setEtapaRecuperacao(1); }}
+                      className="text-[11px] text-[#8b7355] hover:text-[#1d3026] font-medium underline underline-offset-4 transition-colors"
+                    >
+                      Esqueceu a senha?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
-                      type={mostrarSenhaNova ? 'text' : 'password'}
-                      value={novaSenha}
-                      onChange={(e) => setNovaSenha(e.target.value)}
-                      placeholder="Mínimo de 6 caracteres"
+                      id="login-senha"
+                      type={mostrarSenhaLogin ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={loginSenha}
+                      onChange={(e) => setLoginSenha(e.target.value)}
+                      placeholder="Digite sua senha"
                       required
-                      className="w-full px-5 py-4 pr-12 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] outline-none text-sm"
+                      className={`${inputBase} pr-11`}
                     />
                     <button
                       type="button"
-                      onClick={() => setMostrarSenhaNova(!mostrarSenhaNova)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs focus:outline-none"
+                      onClick={() => setMostrarSenhaLogin(!mostrarSenhaLogin)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#1d3026] transition-colors"
+                      aria-label={mostrarSenhaLogin ? 'Ocultar senha' : 'Mostrar senha'}
                     >
-                      {mostrarSenhaNova ? '🙈' : '👁️'}
+                      {mostrarSenhaLogin ? <IconEyeOff className="w-4 h-4" /> : <IconEye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 uppercase tracking-wider block ml-1">Confirmar Nova Senha</label>
-                  <input
-                    type={mostrarSenhaNova ? 'text' : 'password'}
-                    value={confirmarNovaSenha}
-                    onChange={(e) => setConfirmarNovaSenha(e.target.value)}
-                    placeholder="Repita a senha"
-                    required
-                    className="w-full px-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-[#1d3026] outline-none text-sm"
-                  />
-                </div>
-              </>
+                <button
+                  type="submit"
+                  disabled={carregando}
+                  className="w-full bg-[#1d3026] hover:bg-[#2a4336] text-[#F7F4EE] font-medium py-3.5 rounded-lg transition-colors text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 disabled:opacity-60 mt-2"
+                >
+                  {carregando ? <><IconSpinner className="w-4 h-4" /> Entrando...</> : 'Acessar Conta'}
+                </button>
+              </form>
             )}
 
-            <div className="flex flex-col gap-3 pt-2">
-              <button type="submit" disabled={carregando} className="w-full bg-[#1d3026] hover:bg-[#2a4537] text-white font-bold py-4 rounded-xl shadow-lg active:scale-[0.98] text-[11px] uppercase tracking-widest transition-all">
-                {carregando ? 'Aguarde...' : (etapaRecuperacao === 1 ? 'Enviar Código por E-mail' : 'Validar e Salvar Senha')}
-              </button>
+            {/* MODO CADASTRO */}
+            {modo === 'CADASTRO' && (
+              <form onSubmit={handleCadastroCompleto} className="p-6 sm:p-9 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                {modoAtivacao ? (
+                  <div className="bg-[#EFECE5] p-4 rounded-xl border border-[#c5a880]/50">
+                    <p className="text-xs text-[#1d3026] leading-relaxed">
+                      <strong className="font-semibold">Cadastro da loja física localizado.</strong> Confirme sua data de nascimento e crie uma senha para ativar seu acesso online.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="bg-white p-4 rounded-xl border border-[#1d3026]/10">
+                    <p className="text-xs text-gray-600 leading-relaxed">
+                      Já é cliente da loja física? Informe seu <strong className="text-[#1d3026] font-semibold">CPF</strong> abaixo para localizar e ativar seu cadastro automaticamente.
+                    </p>
+                  </div>
+                )}
 
-              <button type="button" onClick={() => { setModo('LOGIN'); setEtapaRecuperacao(1); }} className="w-full bg-white text-gray-500 border border-gray-200 hover:bg-gray-50 font-bold py-4 rounded-xl text-[11px] uppercase tracking-widest transition-all">
-                Cancelar e Voltar
-              </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className={labelBase}>CPF *</label>
+                      {consultandoCpf && (
+                        <span className="text-[10px] text-[#8b7355] inline-flex items-center gap-1">
+                          <IconSpinner className="w-3 h-3" /> Verificando
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formCadastro.cpf}
+                      onChange={(e) => {
+                        const novoCpf = aplicarMascaraCpf(e.target.value);
+                        setFormCadastro({ ...formCadastro, cpf: novoCpf });
+                        if (novoCpf.replace(/\D/g, '').length === 11) {
+                          handleVerificarCpf(novoCpf);
+                        } else {
+                          ultimoCpfConsultado.current = '';
+                          setConsultandoCpf(false);
+                          setModoAtivacao(false);
+                        }
+                      }}
+                      placeholder="000.000.000-00"
+                      required
+                      className={`${inputBase} ${modoAtivacao ? 'border-[#c5a880] bg-[#EFECE5]/60' : ''}`}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>Data de Nascimento *</label>
+                    <input
+                      type="date"
+                      value={formCadastro.dataNascimento}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, dataNascimento: e.target.value })}
+                      required
+                      className={inputBase}
+                    />
+                  </div>
+                </div>
+
+                {!modoAtivacao && (
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>Nome Completo *</label>
+                    <input
+                      type="text"
+                      autoComplete="name"
+                      value={formCadastro.nome}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, nome: e.target.value })}
+                      placeholder="Ex: Maria Clara Fernandes"
+                      required
+                      className={inputBase}
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>WhatsApp / Celular *</label>
+                    <input
+                      type="tel"
+                      autoComplete="tel"
+                      value={formCadastro.telefone}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, telefone: aplicarMascaraTelefone(e.target.value) })}
+                      placeholder="(85) 90000-0000"
+                      required
+                      className={inputBase}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>E-mail *</label>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={formCadastro.email}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, email: e.target.value })}
+                      placeholder="exemplo@email.com"
+                      required
+                      className={inputBase}
+                    />
+                  </div>
+                </div>
+
+                {!modoAtivacao && (
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>Endereço Completo</label>
+                    <input
+                      type="text"
+                      autoComplete="street-address"
+                      value={formCadastro.endereco}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, endereco: e.target.value })}
+                      placeholder="Rua, número, bairro — cidade"
+                      className={inputBase}
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#1d3026]/10">
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>Criar Senha *</label>
+                    <div className="relative">
+                      <input
+                        type={mostrarSenhaCadastro ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={formCadastro.senha}
+                        onChange={(e) => setFormCadastro({ ...formCadastro, senha: e.target.value })}
+                        placeholder="Mínimo 6 caracteres"
+                        required
+                        className={`${inputBase} pr-11`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMostrarSenhaCadastro(!mostrarSenhaCadastro)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#1d3026] transition-colors"
+                        aria-label={mostrarSenhaCadastro ? 'Ocultar senha' : 'Mostrar senha'}
+                      >
+                        {mostrarSenhaCadastro ? <IconEyeOff className="w-4 h-4" /> : <IconEye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className={labelBase}>Confirmar Senha *</label>
+                    <input
+                      type={mostrarSenhaCadastro ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={formCadastro.confirmarSenha}
+                      onChange={(e) => setFormCadastro({ ...formCadastro, confirmarSenha: e.target.value })}
+                      placeholder="Repita sua senha"
+                      required
+                      className={inputBase}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={carregando}
+                  className="w-full bg-[#1d3026] hover:bg-[#2a4336] text-[#F7F4EE] font-medium py-3.5 rounded-lg transition-colors text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 disabled:opacity-60 mt-2"
+                >
+                  {carregando
+                    ? <><IconSpinner className="w-4 h-4" /> Salvando...</>
+                    : (modoAtivacao ? 'Ativar Acesso e Entrar' : 'Finalizar Cadastro')}
+                </button>
+              </form>
+            )}
+
+            {/* MODO RECUPERAR */}
+            {modo === 'RECUPERAR' && (
+              <form
+                onSubmit={etapaRecuperacao === 1 ? handleSolicitarCodigoEmail : handleSalvarNovaSenha}
+                className="p-6 sm:p-9 space-y-5"
+              >
+                {etapaRecuperacao === 1 ? (
+                  <>
+                    <div className="bg-white p-4 rounded-xl border border-[#1d3026]/10">
+                      <p className="text-xs text-gray-600 leading-relaxed">
+                        Informe o e-mail vinculado à sua conta. Se ele estiver cadastrado, enviaremos um código de 6 dígitos para redefinir sua senha.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className={labelBase}>E-mail Cadastrado</label>
+                      <input
+                        type="email"
+                        autoComplete="email"
+                        value={recuperaEmail}
+                        onChange={(e) => setRecuperaEmail(e.target.value)}
+                        placeholder="exemplo@email.com"
+                        required
+                        className={inputBase}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="bg-[#EFECE5] p-4 rounded-xl border border-[#c5a880]/40">
+                      <p className="text-xs font-semibold text-[#1d3026]">Verifique sua caixa de entrada</p>
+                      <p className="text-[11px] text-gray-600 mt-1 leading-relaxed">
+                        Se <strong className="text-[#1d3026]">{recuperaEmail}</strong> estiver cadastrado, o código chegará em instantes (confira também a pasta de Spam).
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className={labelBase}>Código de 6 dígitos</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={codigoDigitado}
+                        onChange={(e) => setCodigoDigitado(e.target.value.replace(/\D/g, ''))}
+                        placeholder="000000"
+                        maxLength="6"
+                        required
+                        className={`${inputBase} text-center tracking-[0.5em] text-base font-semibold`}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className={labelBase}>Nova Senha</label>
+                      <div className="relative">
+                        <input
+                          type={mostrarSenhaNova ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          value={novaSenha}
+                          onChange={(e) => setNovaSenha(e.target.value)}
+                          placeholder="Mínimo 6 caracteres"
+                          required
+                          className={`${inputBase} pr-11`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMostrarSenhaNova(!mostrarSenhaNova)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#1d3026] transition-colors"
+                          aria-label={mostrarSenhaNova ? 'Ocultar senha' : 'Mostrar senha'}
+                        >
+                          {mostrarSenhaNova ? <IconEyeOff className="w-4 h-4" /> : <IconEye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className={labelBase}>Confirmar Nova Senha</label>
+                      <input
+                        type={mostrarSenhaNova ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmarNovaSenha}
+                        onChange={(e) => setConfirmarNovaSenha(e.target.value)}
+                        placeholder="Repita a nova senha"
+                        required
+                        className={inputBase}
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className="flex flex-col gap-2.5 pt-2">
+                  <button
+                    type="submit"
+                    disabled={carregando}
+                    className="w-full bg-[#1d3026] hover:bg-[#2a4336] text-[#F7F4EE] font-medium py-3.5 rounded-lg transition-colors text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {carregando
+                      ? <><IconSpinner className="w-4 h-4" /> Aguarde...</>
+                      : (etapaRecuperacao === 1 ? 'Enviar Código por E-mail' : 'Validar e Salvar Senha')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => { setModo('LOGIN'); setEtapaRecuperacao(1); }}
+                    className="w-full bg-white text-[#1d3026] border border-[#1d3026]/15 hover:bg-[#EFECE5] font-medium py-3 rounded-lg text-xs uppercase tracking-[0.16em] transition-colors"
+                  >
+                    Cancelar e Voltar
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="py-3.5 px-6 border-t border-[#1d3026]/10 flex justify-center bg-white">
+              <p className="text-[10px] text-gray-400 uppercase tracking-[0.2em]">
+                Ótica Elos • Acesso Unificado
+              </p>
             </div>
-          </form>
-        )}
-
-        <div className="py-4 border-t border-gray-100 flex justify-center bg-[#f9f8f6]">
-          <p className="text-[9px] text-gray-400 font-bold uppercase tracking-[0.2em]">
-            Portal Unificado - Ótica Elos
-          </p>
+          </section>
         </div>
+      </main>
 
-      </div>
+      {/* RODAPÉ DISCRETO */}
+      <footer className="relative z-10 w-full max-w-5xl mx-auto pt-6 pb-2 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] uppercase tracking-[0.18em] text-[#F7F4EE]/45">
+        <span>CNPJ: 52.294.947/0001-56</span>
+        <span>Rua Viriato Ribeiro, 321A — Bela Vista</span>
+      </footer>
     </div>
   );
 }

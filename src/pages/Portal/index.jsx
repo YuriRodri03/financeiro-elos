@@ -1,39 +1,45 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-// Gerado uma única vez fora do componente (evita teleporte no mousemove e erro de pureza no ESLint)
-const PARTICULAS = Array.from({ length: 20 }, (_, i) => ({
-  id: i,
-  size: `${(Math.random() * 4 + 1).toFixed(2)}px`,
-  top: `${(Math.random() * 100).toFixed(2)}%`,
-  left: `${(Math.random() * 100).toFixed(2)}%`,
-  duration: `${(Math.random() * 10 + 10).toFixed(2)}s`,
-  delay: `-${(Math.random() * 10).toFixed(2)}s`,
-}));
+const IconArrowUpRight = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="7" y1="17" x2="17" y2="7" />
+    <polyline points="7 7 17 7 17 17" />
+  </svg>
+);
 
 export default function Portal() {
   const navigate = useNavigate();
   const [hoverLente, setHoverLente] = useState(null);
   const [animacaoEntrada, setAnimacaoEntrada] = useState(null);
 
-  const fundoRef = useRef(null);
+  const [clienteLogado] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('clienteLogadoElos') || 'null'); } catch { return null; }
+  });
+
+  const parallaxRef = useRef(null);
   const timerNavegacaoRef = useRef(null);
 
-  // Efeito Parallax via CSS vars (sem re-renderizar o React a cada movimento do mouse)
+  // Limpeza garantida do timer de navegação em qualquer dispositivo (mobile e desktop)
   useEffect(() => {
+    return () => {
+      if (timerNavegacaoRef.current) clearTimeout(timerNavegacaoRef.current);
+    };
+  }, []);
+
+  // Parallax sutil apenas em dispositivos com mouse
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+
     const handleMouseMove = (e) => {
-      if (!fundoRef.current) return;
-      const x = (e.clientX / window.innerWidth - 0.5) * 20;
-      const y = (e.clientY / window.innerHeight - 0.5) * 20;
-      fundoRef.current.style.setProperty('--mx', `${x.toFixed(1)}px`);
-      fundoRef.current.style.setProperty('--my', `${y.toFixed(1)}px`);
+      if (!parallaxRef.current) return;
+      const x = (e.clientX / window.innerWidth - 0.5) * 14;
+      const y = (e.clientY / window.innerHeight - 0.5) * 14;
+      parallaxRef.current.style.transform = `scale(1.06) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      if (timerNavegacaoRef.current) clearTimeout(timerNavegacaoRef.current);
-    };
+    return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
   const handleEntrar = (destino) => {
@@ -41,188 +47,227 @@ export default function Portal() {
     setHoverLente(destino);
     setAnimacaoEntrada(destino);
 
+    const rota = destino === 'esquerda' ? '/loja' : '/login';
+    const prefereMenosMovimento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     timerNavegacaoRef.current = setTimeout(() => {
-      navigate(destino === 'esquerda' ? '/loja' : '/login');
-    }, 900);
+      navigate(rota);
+    }, prefereMenosMovimento ? 100 : 520);
   };
 
   return (
-    <div className="relative w-full h-dvh overflow-hidden bg-[#0a120e] flex items-center justify-center font-sans">
-
-      {/* --- ESTILOS E ANIMAÇÕES --- */}
-      <style dangerouslySetInnerHTML={{ __html: `
-        @keyframes fadeUp { 0% { opacity: 0; transform: translateY(30px); } 100% { opacity: 1; transform: translateY(0); } }
-        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-12px); } 100% { transform: translateY(0px); } }
-        @keyframes lensShine { 0% { left: -100%; opacity: 0; } 20% { opacity: 0.6; } 100% { left: 150%; opacity: 0; } }
-        @keyframes pulseMobile {
-          0% { box-shadow: 0 0 0px rgba(197,168,128,0); }
-          50% { box-shadow: 0 0 20px rgba(197,168,128,0.2); }
-          100% { box-shadow: 0 0 0px rgba(197,168,128,0); }
+    <div className="relative w-full h-dvh overflow-hidden bg-[#14231b] text-[#F7F4EE] flex flex-col justify-between font-sans selection:bg-[#c5a880] selection:text-[#14231b]">
+      <style>{`
+        @keyframes fadeUp {
+          0% { opacity: 0; transform: translateY(18px); }
+          100% { opacity: 1; transform: translateY(0); }
         }
-        @keyframes zoomLeft { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(18) translate(25%, 5%); opacity: 0; filter: blur(5px); } }
-        @keyframes zoomRight { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(18) translate(-25%, 5%); opacity: 0; filter: blur(5px); } }
+        @keyframes floatSubtle {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-7px); }
+        }
+        @keyframes zoomLeft {
+          0% { transform: scale(1) translate3d(0, 0, 0); opacity: 1; }
+          100% { transform: scale(7.5) translate3d(22%, 4%, 0); opacity: 0; }
+        }
+        @keyframes zoomRight {
+          0% { transform: scale(1) translate3d(0, 0, 0); opacity: 1; }
+          100% { transform: scale(7.5) translate3d(-22%, 4%, 0); opacity: 0; }
+        }
 
-        .anim-fade-up { animation: fadeUp 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        .anim-float { animation: float 6s ease-in-out infinite; }
-        .lens-shine::after { content: ''; position: absolute; top: 0; left: -100%; width: 50%; height: 100%; background: linear-gradient(to right, rgba(255,255,255,0) 0%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0) 100%); transform: skewX(-25deg); animation: lensShine 4s infinite; }
+        .anim-fade-up { animation: fadeUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .anim-float { animation: floatSubtle 7s ease-in-out infinite; will-change: transform; }
+        .zoom-left { animation: zoomLeft 0.55s cubic-bezier(0.7, 0, 0.2, 1) forwards; pointer-events: none; will-change: transform, opacity; }
+        .zoom-right { animation: zoomRight 0.55s cubic-bezier(0.7, 0, 0.2, 1) forwards; pointer-events: none; will-change: transform, opacity; }
 
-        .zoom-left { animation: zoomLeft 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards; pointer-events: none; }
-        .zoom-right { animation: zoomRight 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards; pointer-events: none; }
+        @media (prefers-reduced-motion: reduce) {
+          .anim-fade-up, .anim-float, .zoom-left, .zoom-right {
+            animation: none !important;
+          }
+        }
+      `}</style>
 
-        .lens-mobile-hint { animation: pulseMobile 3s infinite; }
-        .dust { position: absolute; background: white; border-radius: 50%; opacity: 0.15; pointer-events: none; }
-      `}} />
+      {/* --- FUNDO EDITORIAL COM PARALLAX SUTIL --- */}
+      <div ref={parallaxRef} className="absolute inset-0 z-0 will-change-transform" style={{ transform: 'scale(1.06)' }}>
+        {/* Base Verde Elos */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#1d3026] via-[#14231b] to-[#0e1913]" />
 
-      {/* --- PARTÍCULAS DE LUZ --- */}
-      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-        {PARTICULAS.map((p) => (
-          <div
-            key={p.id}
-            className="dust"
-            style={{
-              width: p.size,
-              height: p.size,
-              top: p.top,
-              left: p.left,
-              animation: `float ${p.duration} linear infinite`,
-              animationDelay: p.delay,
-            }}
-          />
-        ))}
-      </div>
-
-      {/* --- FUNDOS INTELIGENTES --- */}
-      <div
-        ref={fundoRef}
-        className="absolute inset-0 transition-all duration-1000 z-0"
-        style={{
-          filter: animacaoEntrada ? 'blur(30px) brightness(0)' : 'blur(0px) brightness(1)',
-          transform: `scale(${animacaoEntrada ? 1.4 : 1.1}) translate(var(--mx, 0px), var(--my, 0px))`,
-        }}
-      >
-        {/* Camada 1: Verde Elos (Padrão) */}
-        <div className={`absolute inset-0 bg-linear-to-b from-[#1d3026] to-[#0a120e] transition-opacity duration-1000 ${hoverLente === null ? 'opacity-100' : 'opacity-0'}`}>
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(197,168,128,0.15)_0%,transparent_60%)]" />
-        </div>
-
-        {/* Camada 2: Bege/Dourado (Loja Online) */}
-        <div className={`absolute inset-0 bg-linear-to-tr from-[#4a3b2b] via-[#c5a880] to-[#8b7355] transition-opacity duration-1000 ${hoverLente === 'esquerda' ? 'opacity-100' : 'opacity-0'}`} />
-
-        {/* Camada 3: Café/Escuro (Login) */}
-        <div className={`absolute inset-0 bg-linear-to-tl from-[#120f0b] via-[#2a221b] to-[#0d0a08] transition-opacity duration-1000 ${hoverLente === 'direita' ? 'opacity-100' : 'opacity-0'}`} />
-      </div>
-
-      {/* --- CABEÇALHO --- */}
-      <div className={`absolute top-[12%] text-center anim-fade-up transition-all duration-700 z-20 ${animacaoEntrada ? '-translate-y-32 opacity-0' : 'opacity-100'}`}>
-        <h1 className="text-white text-4xl md:text-6xl tracking-[0.35em] font-light uppercase drop-shadow-[0_0_20px_rgba(255,255,255,0.2)]">
-          Ótica Elos
-        </h1>
-        <div className="h-0.5 w-24 bg-linear-to-r from-transparent via-[#c5a880] to-transparent mx-auto mt-6 opacity-70" />
-      </div>
-
-      {/* --- ÓCULOS ESTRUTURAL E LENTES --- */}
-      <div
-        className="relative w-[92%] max-w-200 anim-fade-up z-20"
-        style={{ animationDelay: '0.25s' }}
-      >
+        {/* Iluminação ambiente que reage à lente selecionada */}
         <div
-          className={`relative w-full ${
-            animacaoEntrada === 'esquerda'
-              ? 'zoom-left'
-              : animacaoEntrada === 'direita'
-                ? 'zoom-right'
-                : 'anim-float'
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            hoverLente === 'esquerda' ? 'opacity-100' : 'opacity-0'
           }`}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 350" className="w-full drop-shadow-[0_30px_50px_rgba(0,0,0,0.9)] pointer-events-none relative z-30">
-            <defs>
-              <linearGradient id="frameColor" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#222" />
-                <stop offset="30%" stopColor="#3d3d3d" />
-                <stop offset="60%" stopColor="#1a1a1a" />
-                <stop offset="100%" stopColor="#050505" />
-              </linearGradient>
-              <linearGradient id="goldColor" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#c5a880" />
-                <stop offset="50%" stopColor="#f3e0c0" />
-                <stop offset="100%" stopColor="#8b7355" />
-              </linearGradient>
-            </defs>
+          style={{ background: 'radial-gradient(circle at 38% 50%, rgba(197,168,128,0.22) 0%, transparent 58%)' }}
+        />
+        <div
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            hoverLente === 'direita' ? 'opacity-100' : 'opacity-0'
+          }`}
+          style={{ background: 'radial-gradient(circle at 62% 50%, rgba(197,168,128,0.16) 0%, transparent 58%)' }}
+        />
+        <div
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            hoverLente === null ? 'opacity-100' : 'opacity-0'
+          }`}
+          style={{ background: 'radial-gradient(circle at 50% 48%, rgba(197,168,128,0.10) 0%, transparent 55%)' }}
+        />
+      </div>
 
-            <path d="M 80 120 Q 40 115 0 90" fill="none" stroke="url(#goldColor)" strokeWidth="12" strokeLinecap="round" />
-            <path d="M 920 120 Q 960 115 1000 90" fill="none" stroke="url(#goldColor)" strokeWidth="12" strokeLinecap="round" />
-            <path d="M 450 140 Q 500 110 550 140" fill="none" stroke="url(#goldColor)" strokeWidth="16" strokeLinecap="round" />
-            <rect x="80" y="50" width="370" height="250" rx="60" fill="none" stroke="url(#frameColor)" strokeWidth="26" />
-            <rect x="550" y="50" width="370" height="250" rx="60" fill="none" stroke="url(#frameColor)" strokeWidth="26" />
-          </svg>
+      {/* Moldura arquitetônica interna (hairline) */}
+      <div className="pointer-events-none fixed inset-3 sm:inset-5 border border-[#c5a880]/15 rounded-xl z-10" />
 
-          {/* LENTE ESQUERDA: Loja Online */}
-          <button
-            type="button"
-            aria-label="Acessar Loja Online"
-            onMouseEnter={() => !animacaoEntrada && setHoverLente('esquerda')}
-            onMouseLeave={() => !animacaoEntrada && setHoverLente(null)}
-            onFocus={() => !animacaoEntrada && setHoverLente('esquerda')}
-            onBlur={() => !animacaoEntrada && setHoverLente(null)}
-            onTouchStart={() => !animacaoEntrada && setHoverLente('esquerda')}
-            onClick={() => handleEntrar('esquerda')}
-            className={`absolute top-[14.2%] left-[8%] w-[37%] h-[71.4%] border-0 p-0 cursor-pointer transition-all duration-700 flex items-center justify-center z-10 overflow-hidden lens-mobile-hint outline-none ${
-              hoverLente === 'esquerda'
-                ? 'bg-[#c5a880]/50 backdrop-blur-md shadow-[inset_0_0_40px_rgba(255,255,255,0.3)]'
-                : 'bg-white/10 backdrop-blur-sm'
-            }`}
-            style={{ borderRadius: '16%' }}
-          >
-            <div className={`absolute inset-0 lens-shine transition-opacity duration-700 ${hoverLente === 'esquerda' ? 'opacity-100' : 'opacity-0'}`} />
-            <div className={`absolute inset-0.5 border transition-all duration-700 ${hoverLente === 'esquerda' ? 'border-white/60' : 'border-white/20'}`} style={{ borderRadius: '16%' }} />
+      {/* Overlay de transição suave na saída */}
+      <div className={`absolute inset-0 bg-[#14231b] z-40 pointer-events-none transition-opacity duration-500 ${animacaoEntrada ? 'opacity-100' : 'opacity-0'}`} />
 
-            <span className={`text-white font-bold tracking-[0.2em] text-[11px] md:text-sm uppercase transition-all duration-500 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] text-center px-4 relative z-20 ${
-              hoverLente === 'esquerda' ? 'opacity-100 scale-100 translate-y-0' : 'opacity-80 scale-95 translate-y-1'
-            }`}>
-              Loja
-            </span>
-          </button>
-
-          {/* LENTE DIREITA: Login */}
-          <button
-            type="button"
-            aria-label="Acessar Página de Login"
-            onMouseEnter={() => !animacaoEntrada && setHoverLente('direita')}
-            onMouseLeave={() => !animacaoEntrada && setHoverLente(null)}
-            onFocus={() => !animacaoEntrada && setHoverLente('direita')}
-            onBlur={() => !animacaoEntrada && setHoverLente(null)}
-            onTouchStart={() => !animacaoEntrada && setHoverLente('direita')}
-            onClick={() => handleEntrar('direita')}
-            className={`absolute top-[14.2%] right-[8%] w-[37%] h-[71.4%] border-0 p-0 cursor-pointer transition-all duration-700 flex items-center justify-center z-10 overflow-hidden lens-mobile-hint outline-none ${
-              hoverLente === 'direita'
-                ? 'bg-[#1a1510]/60 backdrop-blur-md shadow-[inset_0_0_40px_rgba(197,168,128,0.2)]'
-                : 'bg-white/10 backdrop-blur-sm'
-            }`}
-            style={{ borderRadius: '16%' }}
-          >
-            <div className={`absolute inset-0 lens-shine transition-opacity duration-700 ${hoverLente === 'direita' ? 'opacity-100' : 'opacity-0'}`} />
-            <div className={`absolute inset-0.5 border transition-all duration-700 ${hoverLente === 'direita' ? 'border-[#c5a880]/60' : 'border-white/20'}`} style={{ borderRadius: '16%' }} />
-
-            <span className={`text-[#c5a880] font-bold tracking-[0.2em] text-[11px] md:text-sm uppercase transition-all duration-500 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] text-center px-4 relative z-20 ${
-              hoverLente === 'direita' ? 'opacity-100 scale-100 translate-y-0' : 'opacity-80 scale-95 translate-y-1'
-            }`}>
-              Login
-            </span>
-          </button>
+      {/* --- BARRA SUPERIOR --- */}
+      <header className={`relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-7 sm:pt-9 flex items-center justify-between anim-fade-up transition-all duration-500 ${animacaoEntrada ? '-translate-y-8 opacity-0' : 'opacity-100'}`}>
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-full border border-[#c5a880]/35 bg-[#1d3026] flex items-center justify-center">
+            <img src="/favicon.png" alt="Logo Ótica Elos" className="w-4 h-4 object-contain" />
+          </div>
+          <span className="text-[10px] uppercase tracking-[0.24em] text-[#e6d0a7]/80 font-medium">
+            Boutique Óptica
+          </span>
         </div>
-      </div>
 
-      {/* --- TEXTO DE ORIENTAÇÃO RODAPÉ --- */}
-      <div className={`absolute bottom-[10%] text-center anim-fade-up transition-all duration-700 z-20 w-full px-4 ${animacaoEntrada ? 'translate-y-20 opacity-0' : 'opacity-100'}`} style={{ animationDelay: '0.8s' }}>
-        <p className={`text-[#c5a880] text-[10px] md:text-xs tracking-[0.3em] uppercase transition-opacity duration-500 font-bold ${hoverLente ? 'opacity-100' : 'opacity-60'}`}>
+        <span className="text-[10px] uppercase tracking-[0.22em] text-[#F7F4EE]/50 hidden sm:inline">
+          Bela Vista • Fortaleza, CE
+        </span>
+      </header>
+
+      {/* --- CONTEÚDO CENTRAL: MARCA + ÓCULOS INTERATIVOS --- */}
+      <main className="relative z-20 flex-1 flex flex-col items-center justify-center px-5 sm:px-8">
+        <div className={`text-center mb-8 sm:mb-10 anim-fade-up transition-all duration-500 ${animacaoEntrada ? '-translate-y-10 opacity-0' : 'opacity-100'}`}>
+          <h1 className="font-tradicional italic font-normal text-4xl sm:text-6xl md:text-[4.25rem] text-white leading-none tracking-tight">
+            Ótica Elos
+          </h1>
+          <div className="h-px w-20 bg-gradient-to-r from-transparent via-[#c5a880]/70 to-transparent mx-auto mt-4" />
+        </div>
+
+        {/* ÓCULOS ESTRUTURAL E LENTES */}
+        <div className="relative w-full max-w-[740px] anim-fade-up" style={{ animationDelay: '0.12s' }}>
+          <div
+            className={`relative w-full ${
+              animacaoEntrada === 'esquerda'
+                ? 'zoom-left'
+                : animacaoEntrada === 'direita'
+                  ? 'zoom-right'
+                  : 'anim-float'
+            }`}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 1000 350"
+              className="w-full drop-shadow-[0_24px_38px_rgba(0,0,0,0.65)] pointer-events-none relative z-30"
+            >
+              <defs>
+                <linearGradient id="frameEditorial" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#35312c" />
+                  <stop offset="45%" stopColor="#1b1a18" />
+                  <stop offset="100%" stopColor="#0b0b0a" />
+                </linearGradient>
+                <linearGradient id="goldEditorial" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#a88c63" />
+                  <stop offset="50%" stopColor="#e6d0a7" />
+                  <stop offset="100%" stopColor="#8b7355" />
+                </linearGradient>
+              </defs>
+
+              {/* Hastes e ponte dourada */}
+              <path d="M 80 120 Q 40 115 0 92" fill="none" stroke="url(#goldEditorial)" strokeWidth="9" strokeLinecap="round" />
+              <path d="M 920 120 Q 960 115 1000 92" fill="none" stroke="url(#goldEditorial)" strokeWidth="9" strokeLinecap="round" />
+              <path d="M 450 140 Q 500 114 550 140" fill="none" stroke="url(#goldEditorial)" strokeWidth="12" strokeLinecap="round" />
+
+              {/* Aros externos */}
+              <rect x="80" y="50" width="370" height="250" rx="58" fill="none" stroke="url(#frameEditorial)" strokeWidth="20" />
+              <rect x="550" y="50" width="370" height="250" rx="58" fill="none" stroke="url(#frameEditorial)" strokeWidth="20" />
+
+              {/* Filete dourado interno sutil */}
+              <rect x="92" y="62" width="346" height="226" rx="48" fill="none" stroke="url(#goldEditorial)" strokeWidth="1.5" strokeOpacity="0.45" />
+              <rect x="562" y="62" width="346" height="226" rx="48" fill="none" stroke="url(#goldEditorial)" strokeWidth="1.5" strokeOpacity="0.45" />
+            </svg>
+
+            {/* LENTE ESQUERDA: Loja Online (Ação Principal) */}
+            <button
+              type="button"
+              aria-label="Acessar Loja Online"
+              onMouseEnter={() => !animacaoEntrada && setHoverLente('esquerda')}
+              onMouseLeave={() => !animacaoEntrada && setHoverLente(null)}
+              onFocus={() => !animacaoEntrada && setHoverLente('esquerda')}
+              onBlur={() => !animacaoEntrada && setHoverLente(null)}
+              onTouchStart={() => !animacaoEntrada && setHoverLente('esquerda')}
+              onClick={() => handleEntrar('esquerda')}
+              className={`absolute top-[14.2%] left-[8%] w-[37%] h-[71.4%] border-0 p-2 cursor-pointer transition-all duration-500 flex flex-col items-center justify-center z-10 overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-[#c5a880] ${
+                hoverLente === 'esquerda'
+                  ? 'bg-[#c5a880]/30 backdrop-blur-md'
+                  : 'bg-[#F7F4EE]/[0.07] backdrop-blur-sm'
+              }`}
+              style={{ borderRadius: '15.8% / 23.5%' }}
+            >
+              <span className="font-tradicional italic text-[11px] sm:text-xs text-[#e6d0a7]/80 mb-0.5 sm:mb-1">
+                01
+              </span>
+              <span className={`text-white font-medium tracking-[0.22em] text-xs sm:text-base uppercase transition-transform duration-300 ${hoverLente === 'esquerda' ? 'scale-105' : 'scale-100'}`}>
+                Loja
+              </span>
+              <span className="text-[8px] sm:text-[10px] text-[#F7F4EE]/75 tracking-[0.14em] uppercase mt-1 hidden sm:block">
+                Catálogo e Ofertas
+              </span>
+            </button>
+
+            {/* LENTE DIREITA: Login / Minha Conta */}
+            <button
+              type="button"
+              aria-label={clienteLogado ? 'Acessar Minha Conta' : 'Acessar Página de Login'}
+              onMouseEnter={() => !animacaoEntrada && setHoverLente('direita')}
+              onMouseLeave={() => !animacaoEntrada && setHoverLente(null)}
+              onFocus={() => !animacaoEntrada && setHoverLente('direita')}
+              onBlur={() => !animacaoEntrada && setHoverLente(null)}
+              onTouchStart={() => !animacaoEntrada && setHoverLente('direita')}
+              onClick={() => handleEntrar('direita')}
+              className={`absolute top-[14.2%] right-[8%] w-[37%] h-[71.4%] border-0 p-2 cursor-pointer transition-all duration-500 flex flex-col items-center justify-center z-10 overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-[#c5a880] ${
+                hoverLente === 'direita'
+                  ? 'bg-[#0e1913]/75 backdrop-blur-md'
+                  : 'bg-[#0e1913]/35 backdrop-blur-sm'
+              }`}
+              style={{ borderRadius: '15.8% / 23.5%' }}
+            >
+              <span className="font-tradicional italic text-[11px] sm:text-xs text-[#c5a880]/75 mb-0.5 sm:mb-1">
+                02
+              </span>
+              <span className={`text-[#e6d0a7] font-medium tracking-[0.22em] text-xs sm:text-base uppercase transition-transform duration-300 ${hoverLente === 'direita' ? 'scale-105' : 'scale-100'}`}>
+                {clienteLogado ? 'Conta' : 'Login'}
+              </span>
+              <span className="text-[8px] sm:text-[10px] text-[#c5a880]/75 tracking-[0.14em] uppercase mt-1 hidden sm:block">
+                {clienteLogado ? `Olá, ${clienteLogado.nome?.split(' ')[0]}` : 'Pedidos e Cadastro'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Legenda dinâmica logo abaixo dos óculos */}
+        <p className={`mt-8 sm:mt-10 text-[#e6d0a7] text-[10px] sm:text-xs tracking-[0.24em] uppercase transition-all duration-300 text-center ${animacaoEntrada ? 'opacity-0 translate-y-4' : hoverLente ? 'opacity-100' : 'opacity-65'}`}>
           {hoverLente === 'esquerda'
-            ? 'Vitrine, Promoções e Produtos'
+            ? 'Explorar armações, solares e ofertas'
             : hoverLente === 'direita'
-              ? 'Página de Login e Cadastro'
-              : 'Toque em uma lente para acessar'}
+              ? (clienteLogado ? 'Acompanhar seus pedidos' : 'Entrar ou criar sua conta')
+              : 'Selecione uma lente para entrar'}
         </p>
-      </div>
+      </main>
 
+      {/* --- RODAPÉ EDITORIAL DISCRETO --- */}
+      <footer className={`relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-7 sm:pb-9 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] uppercase tracking-[0.18em] text-[#F7F4EE]/50 transition-all duration-500 ${animacaoEntrada ? 'translate-y-8 opacity-0' : 'opacity-100'}`}>
+        <span>Rua Viriato Ribeiro, 321A — Bela Vista</span>
+        <a
+          href="https://wa.me/5585985506571"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#e6d0a7]/80 hover:text-white transition-colors inline-flex items-center gap-1"
+        >
+          Atendimento WhatsApp
+          <IconArrowUpRight className="w-3 h-3" />
+        </a>
+      </footer>
     </div>
   );
 }
