@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+const LINK_GOOGLE_MAPS =
+  'https://www.google.com/maps/search/?api=1&query=Rua+Viriato+Ribeiro,+321A+-+Bela+Vista,+Fortaleza+-+CE';
+
 const IconArrowUpRight = ({ className = 'w-3.5 h-3.5' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <line x1="7" y1="17" x2="17" y2="7" />
@@ -89,10 +92,8 @@ export default function Portal() {
 
       {/* --- FUNDO EDITORIAL COM PARALLAX SUTIL --- */}
       <div ref={parallaxRef} className="absolute inset-0 z-0 will-change-transform" style={{ transform: 'scale(1.06)' }}>
-        {/* Base Verde Elos */}
         <div className="absolute inset-0 bg-gradient-to-b from-[#1d3026] via-[#14231b] to-[#0e1913]" />
 
-        {/* Iluminação ambiente que reage à lente selecionada */}
         <div
           className={`absolute inset-0 transition-opacity duration-700 ${
             hoverLente === 'esquerda' ? 'opacity-100' : 'opacity-0'
@@ -113,7 +114,7 @@ export default function Portal() {
         />
       </div>
 
-      {/* Moldura arquitetônica interna (hairline) */}
+      {/* Moldura arquitetônica interna */}
       <div className="pointer-events-none fixed inset-3 sm:inset-5 border border-[#c5a880]/15 rounded-xl z-10" />
 
       {/* Overlay de transição suave na saída */}
@@ -121,16 +122,15 @@ export default function Portal() {
 
       {/* --- BARRA SUPERIOR --- */}
       <header className={`relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-7 sm:pt-9 flex items-center justify-between anim-fade-up transition-all duration-500 ${animacaoEntrada ? '-translate-y-8 opacity-0' : 'opacity-100'}`}>
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-full border border-[#c5a880]/35 bg-[#1d3026] flex items-center justify-center">
-            <img src="/favicon.png" alt="Logo Ótica Elos" className="w-4 h-4 object-contain" />
-          </div>
-          <span className="text-[10px] uppercase tracking-[0.24em] text-[#e6d0a7]/80 font-medium">
-            Boutique Óptica
-          </span>
+        <div className="w-9 h-9 rounded-full overflow-hidden border border-[#c5a880]/35 bg-[#1d3026] flex items-center justify-center flex-shrink-0">
+          <img
+            src="/favicon.png"
+            alt="Logo Ótica Elos"
+            className="w-full h-full object-cover rounded-full"
+          />
         </div>
 
-        <span className="text-[10px] uppercase tracking-[0.22em] text-[#F7F4EE]/50 hidden sm:inline">
+        <span className="text-[10px] uppercase tracking-[0.22em] text-[#F7F4EE]/55 hidden sm:inline">
           Bela Vista • Fortaleza, CE
         </span>
       </header>
@@ -204,9 +204,6 @@ export default function Portal() {
               }`}
               style={{ borderRadius: '15.8% / 23.5%' }}
             >
-              <span className="font-tradicional italic text-[11px] sm:text-xs text-[#e6d0a7]/80 mb-0.5 sm:mb-1">
-                01
-              </span>
               <span className={`text-white font-medium tracking-[0.22em] text-xs sm:text-base uppercase transition-transform duration-300 ${hoverLente === 'esquerda' ? 'scale-105' : 'scale-100'}`}>
                 Loja
               </span>
@@ -232,9 +229,6 @@ export default function Portal() {
               }`}
               style={{ borderRadius: '15.8% / 23.5%' }}
             >
-              <span className="font-tradicional italic text-[11px] sm:text-xs text-[#c5a880]/75 mb-0.5 sm:mb-1">
-                02
-              </span>
               <span className={`text-[#e6d0a7] font-medium tracking-[0.22em] text-xs sm:text-base uppercase transition-transform duration-300 ${hoverLente === 'direita' ? 'scale-105' : 'scale-100'}`}>
                 {clienteLogado ? 'Conta' : 'Login'}
               </span>
@@ -256,13 +250,21 @@ export default function Portal() {
       </main>
 
       {/* --- RODAPÉ EDITORIAL DISCRETO --- */}
-      <footer className={`relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-7 sm:pb-9 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] uppercase tracking-[0.18em] text-[#F7F4EE]/50 transition-all duration-500 ${animacaoEntrada ? 'translate-y-8 opacity-0' : 'opacity-100'}`}>
-        <span>Rua Viriato Ribeiro, 321A — Bela Vista</span>
+      <footer className={`relative z-20 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-7 sm:pb-9 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px] uppercase tracking-[0.18em] text-[#F7F4EE]/55 transition-all duration-500 ${animacaoEntrada ? 'translate-y-8 opacity-0' : 'opacity-100'}`}>
+        <a
+          href={LINK_GOOGLE_MAPS}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="hover:text-[#e6d0a7] transition-colors inline-flex items-center gap-1"
+        >
+          Rua Viriato Ribeiro, 321A — Bela Vista, Fortaleza - CE
+          <IconArrowUpRight className="w-3 h-3" />
+        </a>
         <a
           href="https://wa.me/5585985506571"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#e6d0a7]/80 hover:text-white transition-colors inline-flex items-center gap-1"
+          className="text-[#e6d0a7]/85 hover:text-white transition-colors inline-flex items-center gap-1"
         >
           Atendimento WhatsApp
           <IconArrowUpRight className="w-3 h-3" />

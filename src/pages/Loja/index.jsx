@@ -39,6 +39,24 @@ function montarUrlFoto(foto, { apiUrl, productId, altaResolucao = false }) {
   return `${apiUrl.replace(/\/$/, '')}/produtos/${productId}/foto?v=1`;
 }
 
+// Normaliza status do pedido vindo do banco
+function normalizarStatusPedido(status) {
+  const s = String(status || '').trim().toUpperCase();
+  if (!s || s === 'PENDENTE' || s === 'AGUARDANDO' || s === 'AGUARDANDO_PAGAMENTO') {
+    return 'AGUARDANDO_PAGAMENTO';
+  }
+  if (s === 'PAGO' || s === 'APROVADO' || s === 'CONFIRMADO') {
+    return 'PAGO';
+  }
+  if (s === 'CONCLUIDO' || s === 'ENTREGUE' || s === 'FINALIZADO') {
+    return 'CONCLUIDO';
+  }
+  if (s === 'CANCELADO') {
+    return 'CANCELADO';
+  }
+  return s;
+}
+
 // =======================================================
 // ÍCONES VETORIAIS FINOS (Sem emojis na interface)
 // =======================================================
@@ -448,7 +466,7 @@ function ModalDetalhesProduto({ produto, precoPromocional, noCarrinho, adicionar
                 </span>
               )}
               <p className="text-xs text-gray-500 mt-2">
-                PIX ou Cartão via InfinitePay • Retirada gratuita na Bela Vista
+                PIX ou Cartão • Retirada gratuita na Bela Vista
               </p>
             </div>
 
@@ -463,7 +481,7 @@ function ModalDetalhesProduto({ produto, precoPromocional, noCarrinho, adicionar
               </div>
             ) : (
               <p className="text-xs text-gray-500 leading-relaxed">
-                Armação selecionada com curadoria Ótica Elos. Compatível com lentes de grau sob medida mediante envio de receita após a compra.
+                Armação selecionada com garantia Ótica Elos. Compatível com lentes de grau sob medida mediante envio de receita após a compra.
               </p>
             )}
           </div>
@@ -1055,13 +1073,13 @@ export default function HomeLoja() {
   const buscaDiferida = useDeferredValue(busca);
   const [categoriaAtiva, setCategoriaAtiva] = useState('TODAS');
   const [ordenacao, setOrdenacao] = useState('DESTAQUE');
-  const [gerandoLink, setGerandoLink] = useState(false);
+  const [pagandoPedidoId, setPagandoPedidoId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const catalogoRef = useRef(null);
   const toastTimerRef = useRef(null);
 
-  const infinitePayUser = import.meta.env.VITE_INFINITEPAY_USER || '';
+  const gatewayHandle = import.meta.env.VITE_INFINITEPAY_USER || '';
   const apiUrl = import.meta.env.VITE_API_URL || 'https://elos-server.onrender.com/api';
 
   const [clienteLogado] = useState(() => {
@@ -1108,7 +1126,7 @@ export default function HomeLoja() {
   const mostrarToast = useCallback((mensagem, tipo = 'info') => {
     setToast({ mensagem, tipo });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   }, []);
 
   const mapaPromocoes = useMemo(() => {
@@ -1194,6 +1212,116 @@ export default function HomeLoja() {
 
     return () => { ativo = false; };
   }, [abaAtiva, clienteLogado, apiUrl, tratarSessaoClienteExpirada]);
+
+  // Função unificada de pagamento (usada no Checkout e em Meus Pedidos)
+  const iniciarPagamento = useCallback(async (pedido) => {
+    if (!pedido) return;
+    const idControle = pedido._id || pedido.id || pedido.numeroPedidoOnline;
+    setPagandoPedidoId(idControle);
+
+    try {
+      const itensBrutos = Array.isArray(pedido.itens) ? pedido.itens : [];
+      const valorTotalPedido = Number(pedido.valorTotal) || 0;
+      const freteValor = Number(pedido.freteValor) || 0;
+      const valorItensComDesconto = Math.max(0, valorTotalPedido - freteValor);
+
+      const subtotalOriginal = itensBrutos.reduce(
+        (acc, item) => acc + (Number(item.preco ?? item.valor ?? 0) * (Number(item.quantidade) || 1)),
+        0
+      );
+
+      let itensCheckout = [];
+
+      if (itensBrutos.length > 0 && subtotalOriginal > 0) {
+        const fatorDesconto = valorItensComDesconto > 0 ? valorItensComDesconto / subtotalOriginal : 1;
+        itensCheckout = itensBrutos
+          .map((item) => ({
+            quantity: Number(item.quantidade) || 1,
+            price: Math.round(Number(item.preco ?? item.valor ?? 0) * fatorDesconto * 100),
+            description: String(item.nome || 'Produto Ótica Elos').trim()
+          }))
+          .filter((i) => i.price > 0);
+      }
+
+      // Fallback caso o pedido salvo em Meus Pedidos não traga preço por item
+      if (itensCheckout.length === 0 && valorItensComDesconto > 0) {
+        const descricaoResumo = itensBrutos
+          .map((i) => i.nome)
+          .filter(Boolean)
+          .join(', ')
+          .slice(0, 120);
+
+        itensCheckout.push({
+          quantity: 1,
+          price: Math.round(valorItensComDesconto * 100),
+          description: descricaoResumo || `Pedido #${pedido.numeroPedidoOnline || idControle}`
+        });
+      }
+
+      if (freteValor > 0) {
+        itensCheckout.push({
+          quantity: 1,
+          price: Math.round(freteValor * 100),
+          description: `Frete: ${pedido.freteTipo || 'Entrega'}`
+        });
+      }
+
+      if (itensCheckout.length === 0) {
+        mostrarToast('Não foi possível calcular o valor deste pedido. Fale conosco no WhatsApp.', 'erro');
+        return;
+      }
+
+      const telLimpo = String(pedido.clienteTelefone || clienteLogado?.telefone || '').replace(/\D/g, '');
+      const customer = {
+        name: String(pedido.clienteNome || clienteLogado?.nome || 'Cliente Ótica Elos').trim()
+      };
+      if (telLimpo.length >= 10) {
+        customer.phone_number = telLimpo.startsWith('55') ? `+${telLimpo}` : `+55${telLimpo}`;
+      }
+
+      const handleLimpo = String(gatewayHandle || '').replace(/^[$@]+/, '').trim();
+      const payload = {
+        ...(handleLimpo ? { handle: handleLimpo } : {}),
+        order_nsu: String(pedido.numeroPedidoOnline || idControle),
+        ...(window.location.origin.startsWith('https://') ? { redirect_url: window.location.origin } : {}),
+        customer,
+        items: itensCheckout
+      };
+
+      const res = await fetch(`${apiUrl}/infinitepay/checkout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(clienteLogado?.token ? { Authorization: `Bearer ${clienteLogado.token}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.status === 401) {
+        tratarSessaoClienteExpirada();
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      const linkCheckout = data.url || data.link || data?.data?.url;
+
+      if (res.ok && linkCheckout) {
+        const novaJanela = window.open(linkCheckout, '_blank');
+        if (!novaJanela) window.location.href = linkCheckout;
+      } else {
+        console.error('Erro no checkout:', res.status, data);
+        mostrarToast(
+          data.error || data.message || 'Não foi possível iniciar o pagamento agora. Tente novamente ou fale conosco no WhatsApp.',
+          'erro'
+        );
+      }
+    } catch (err) {
+      console.error('Erro ao conectar com o pagamento:', err);
+      mostrarToast('Erro de conexão ao iniciar o pagamento. Tente novamente em instantes.', 'erro');
+    } finally {
+      setPagandoPedidoId(null);
+    }
+  }, [apiUrl, gatewayHandle, clienteLogado, mostrarToast, tratarSessaoClienteExpirada]);
 
   const produtoUpsell = useMemo(() => {
     return (produtos || []).find((p) => p.categoria === 'UPSELL' && p.quantidade > 0);
@@ -1344,12 +1472,18 @@ export default function HomeLoja() {
   };
 
   const getTextoStatus = (status) => {
-    switch (status) {
-      case 'AGUARDANDO_PAGAMENTO': return { texto: 'Aguardando Pagamento', cor: 'text-amber-800 bg-amber-50 border-amber-200' };
-      case 'PAGO': return { texto: 'Pagamento Aprovado', cor: 'text-sky-800 bg-sky-50 border-sky-200' };
-      case 'CONCLUIDO': return { texto: 'Pedido Entregue', cor: 'text-emerald-800 bg-emerald-50 border-emerald-200' };
-      case 'CANCELADO': return { texto: 'Cancelado', cor: 'text-[#8B2635] bg-red-50 border-red-200' };
-      default: return { texto: status, cor: 'text-gray-600 bg-gray-50 border-gray-200' };
+    const statusNorm = normalizarStatusPedido(status);
+    switch (statusNorm) {
+      case 'AGUARDANDO_PAGAMENTO':
+        return { texto: 'Aguardando Pagamento', cor: 'text-amber-800 bg-amber-50 border-amber-200', pendente: true };
+      case 'PAGO':
+        return { texto: 'Pagamento Aprovado', cor: 'text-sky-800 bg-sky-50 border-sky-200', pendente: false };
+      case 'CONCLUIDO':
+        return { texto: 'Pedido Entregue', cor: 'text-emerald-800 bg-emerald-50 border-emerald-200', pendente: false };
+      case 'CANCELADO':
+        return { texto: 'Cancelado', cor: 'text-[#8B2635] bg-red-50 border-red-200', pendente: false };
+      default:
+        return { texto: statusNorm, cor: 'text-gray-600 bg-gray-50 border-gray-200', pendente: false };
     }
   };
 
@@ -1533,6 +1667,9 @@ export default function HomeLoja() {
   if (carregando) {
     return <SkeletonLoja />;
   }
+
+  const idPedidoFinalizado = pedidoFinalizado?._id || pedidoFinalizado?.id || pedidoFinalizado?.numeroPedidoOnline;
+  const pagandoCheckoutAtual = Boolean(idPedidoFinalizado && pagandoPedidoId === idPedidoFinalizado);
 
   return (
     <div className="min-h-screen bg-[#F7F4EE] text-[#1d3026] font-sans relative flex flex-col">
@@ -1803,8 +1940,11 @@ export default function HomeLoja() {
             <div className="space-y-5">
               {meusPedidos.map((pedido) => {
                 const infoStatus = getTextoStatus(pedido.status);
+                const pedidoKey = pedido._id || pedido.id || pedido.numeroPedidoOnline;
+                const pagandoEste = pagandoPedidoId === pedidoKey;
+
                 return (
-                  <div key={pedido._id} className="bg-white rounded-xl p-6 md:p-7 border border-[#1d3026]/10 flex flex-col md:flex-row gap-6 justify-between">
+                  <div key={pedidoKey} className="bg-white rounded-xl p-6 md:p-7 border border-[#1d3026]/10 flex flex-col md:flex-row gap-6 justify-between">
                     <div className="flex-1 space-y-4">
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="text-xl font-semibold text-[#1d3026]">#{pedido.numeroPedidoOnline}</span>
@@ -1812,9 +1952,19 @@ export default function HomeLoja() {
                           {infoStatus.texto}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500">
-                        Realizado em {new Date(pedido.dataPedido).toLocaleDateString('pt-BR')} às {new Date(pedido.dataPedido).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                      </p>
+
+                      {pedido.dataPedido && (
+                        <p className="text-xs text-gray-500">
+                          Realizado em {new Date(pedido.dataPedido).toLocaleDateString('pt-BR')} às {new Date(pedido.dataPedido).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      )}
+
+                      {infoStatus.pendente && (
+                        <div className="bg-amber-50/80 border border-amber-200 rounded-lg px-4 py-2.5 text-xs text-amber-900">
+                          Pagamento pendente. Clique em <strong>Pagar Agora</strong> para concluir sua compra via PIX ou Cartão.
+                        </div>
+                      )}
+
                       <div className="bg-[#F7F4EE] p-4 rounded-lg border border-[#1d3026]/10">
                         <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em] mb-2">Itens do Pedido</p>
                         <ul className="space-y-1.5">
@@ -1828,30 +1978,51 @@ export default function HomeLoja() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col md:items-end justify-between gap-5 md:border-l border-[#1d3026]/10 md:pl-7">
+                    <div className="flex flex-col md:items-end justify-between gap-5 md:border-l border-[#1d3026]/10 md:pl-7 md:min-w-[230px]">
                       <div className="md:text-right">
                         <p className="text-[10px] uppercase text-gray-500 tracking-[0.16em]">Total</p>
                         <p className="text-2xl font-tradicional italic font-semibold text-[#1d3026] mt-0.5">
                           {Number(pedido.valorTotal).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                         </p>
+                        {pedido.freteTipo && (
+                          <p className="text-[11px] text-gray-500 mt-1">{pedido.freteTipo}</p>
+                        )}
                       </div>
 
-                      <div className="flex flex-col sm:flex-row gap-2.5 w-full md:w-auto">
-                        {pedido.status === 'AGUARDANDO_PAGAMENTO' && (
+                      <div className="flex flex-col gap-2.5 w-full">
+                        {infoStatus.pendente && (
                           <button
-                            onClick={() => cancelarPedido(pedido._id)}
-                            className="px-5 py-2.5 bg-white text-gray-600 hover:text-[#8B2635] border border-[#1d3026]/15 hover:border-[#8B2635]/40 font-medium rounded-lg text-[11px] uppercase tracking-[0.14em] transition-colors"
+                            type="button"
+                            disabled={pagandoEste}
+                            onClick={() => iniciarPagamento(pedido)}
+                            className="w-full px-5 py-3.5 bg-[#c5a880] hover:bg-[#d6bc97] text-[#1d3026] font-semibold rounded-lg text-xs uppercase tracking-[0.16em] transition-colors inline-flex items-center justify-center gap-2 shadow-md disabled:opacity-60"
                           >
-                            Cancelar
+                            {pagandoEste ? (
+                              <><IconSpinner className="w-4 h-4" /> Abrindo pagamento...</>
+                            ) : (
+                              <><IconCreditCard className="w-4 h-4" /> Pagar Agora</>
+                            )}
                           </button>
                         )}
+
                         <button
+                          type="button"
                           onClick={() => avisarWhatsApp(pedido)}
-                          className="px-5 py-2.5 bg-[#1d3026] text-[#F7F4EE] hover:bg-[#2a4336] font-medium rounded-lg text-[11px] uppercase tracking-[0.14em] transition-colors inline-flex items-center justify-center gap-2"
+                          className="w-full px-5 py-2.5 bg-[#1d3026] text-[#F7F4EE] hover:bg-[#2a4336] font-medium rounded-lg text-[11px] uppercase tracking-[0.14em] transition-colors inline-flex items-center justify-center gap-2"
                         >
                           <IconMessage className="w-4 h-4" />
                           Atendimento
                         </button>
+
+                        {infoStatus.pendente && (
+                          <button
+                            type="button"
+                            onClick={() => cancelarPedido(pedido._id)}
+                            className="w-full px-5 py-2 bg-white text-gray-500 hover:text-[#8B2635] border border-[#1d3026]/15 hover:border-[#8B2635]/40 font-medium rounded-lg text-[10px] uppercase tracking-[0.14em] transition-colors"
+                          >
+                            Cancelar Pedido
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1878,7 +2049,7 @@ export default function HomeLoja() {
                 <p className="text-[10px] uppercase tracking-[0.18em] text-[#8b7355] font-semibold mt-0.5">
                   {etapaCheckout === 0 && `${carrinho.length} ${carrinho.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
                   {etapaCheckout === 1 && 'Confirme seus dados'}
-                  {etapaCheckout === 2 && 'Reserva concluída com sucesso'}
+                  {etapaCheckout === 2 && 'Conclua o pagamento abaixo'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -2153,13 +2324,13 @@ export default function HomeLoja() {
               )}
 
               {etapaCheckout === 2 && pedidoFinalizado && (
-                <div className="text-center flex flex-col h-full pt-4">
-                  <div className="w-16 h-16 bg-[#1d3026] text-[#c5a880] rounded-full flex items-center justify-center mx-auto mb-5">
+                <div className="text-center flex flex-col h-full pt-3">
+                  <div className="w-16 h-16 bg-[#1d3026] text-[#c5a880] rounded-full flex items-center justify-center mx-auto mb-4">
                     <IconCheck className="w-7 h-7" />
                   </div>
-                  <h3 className="font-tradicional text-3xl italic font-medium text-[#1d3026] mb-2">Reserva concluída</h3>
-                  <p className="text-xs text-gray-600 mb-6 px-4 leading-relaxed">
-                    Seu pedido <span className="font-semibold text-[#1d3026]">#{pedidoFinalizado.numeroPedidoOnline}</span> foi registrado e as peças foram separadas.
+                  <h3 className="font-tradicional text-3xl italic font-medium text-[#1d3026] mb-1.5">Reserva concluída</h3>
+                  <p className="text-xs text-gray-600 mb-5 px-3 leading-relaxed">
+                    Pedido <span className="font-semibold text-[#1d3026]">#{pedidoFinalizado.numeroPedidoOnline}</span> separado. Conclua o pagamento para confirmar sua compra.
                   </p>
 
                   <div className="bg-[#F7F4EE] p-5 rounded-xl border border-[#1d3026]/10 mb-6">
@@ -2170,79 +2341,34 @@ export default function HomeLoja() {
                     <span className="text-[10px] font-medium text-[#8b7355] uppercase tracking-wider">{pedidoFinalizado.freteTipo}</span>
                   </div>
 
-                  <div className="mt-auto space-y-2.5">
+                  <div className="mt-auto space-y-3">
+                    {/* BOTÃO FINAL DE PAGAMENTO EM DESTAQUE */}
                     <button
-                      disabled={gerandoLink}
-                      onClick={async () => {
-                        setGerandoLink(true);
-                        try {
-                          const subtotalOriginal = pedidoFinalizado.itens.reduce(
-                            (acc, item) => acc + Number(item.preco) * (item.quantidade || 1),
-                            0
-                          );
-                          const valorItensComDesconto = pedidoFinalizado.valorTotal - (pedidoFinalizado.freteValor || 0);
-                          const fatorDesconto = subtotalOriginal > 0 ? valorItensComDesconto / subtotalOriginal : 1;
-
-                          const infiniteItems = pedidoFinalizado.itens.map((item) => ({
-                            quantity: item.quantidade || 1,
-                            price: Math.round((Number(item.preco) * fatorDesconto) * 100),
-                            description: item.nome
-                          }));
-
-                          if (pedidoFinalizado.freteValor > 0) {
-                            infiniteItems.push({
-                              quantity: 1,
-                              price: Math.round(pedidoFinalizado.freteValor * 100),
-                              description: `Frete: ${pedidoFinalizado.freteTipo}`
-                            });
-                          }
-
-                          const telLimpo = String(pedidoFinalizado.clienteTelefone || '').replace(/\D/g, '');
-                          const telFormatado = telLimpo.startsWith('55') ? `+${telLimpo}` : `+55${telLimpo}`;
-
-                          const payload = {
-                            handle: String(infinitePayUser).replace(/^[$@]+/, '').trim(),
-                            order_nsu: String(pedidoFinalizado.numeroPedidoOnline),
-                            redirect_url: window.location.origin,
-                            customer: {
-                              name: pedidoFinalizado.clienteNome,
-                              phone_number: telFormatado
-                            },
-                            items: infiniteItems
-                          };
-
-                          const tokenInfinite = import.meta.env.VITE_INFINITEPAY_TOKEN;
-
-                          const res = await fetch(`${apiUrl}/infinitepay/checkout`, {
-                            method: 'POST',
-                            headers: {
-                              'Content-Type': 'application/json',
-                              ...(tokenInfinite ? { Authorization: `Bearer ${tokenInfinite}` } : {})
-                            },
-                            body: JSON.stringify(payload)
-                          });
-
-                          const data = await res.json();
-                          const linkCheckout = data.url || data.link || data?.data?.url;
-
-                          if (res.ok && linkCheckout) {
-                            const novaJanela = window.open(linkCheckout, '_blank');
-                            if (!novaJanela) window.location.href = linkCheckout;
-                          } else {
-                            mostrarToast(data.error || 'Falha ao gerar o link de pagamento na InfinitePay.', 'erro');
-                          }
-                        } catch {
-                          mostrarToast('Erro ao conectar com a InfinitePay.', 'erro');
-                        } finally {
-                          setGerandoLink(false);
-                        }
-                      }}
-                      className="w-full bg-[#1d3026] hover:bg-[#2a4336] text-[#F7F4EE] font-medium py-4 rounded-lg transition-colors text-xs uppercase tracking-[0.18em] flex items-center justify-center gap-2.5 disabled:opacity-50"
+                      type="button"
+                      disabled={pagandoCheckoutAtual}
+                      onClick={() => iniciarPagamento(pedidoFinalizado)}
+                      className="w-full bg-[#c5a880] hover:bg-[#d6bc97] text-[#1d3026] border-2 border-[#1d3026]/15 py-5 px-6 rounded-xl shadow-xl shadow-[#1d3026]/15 transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-1 disabled:opacity-60"
                     >
-                      {gerandoLink ? <IconSpinner className="w-4 h-4" /> : <><IconCreditCard className="w-4 h-4" /> Pagar na InfinitePay</>}
+                      {pagandoCheckoutAtual ? (
+                        <span className="inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-[0.16em]">
+                          <IconSpinner className="w-5 h-5" />
+                          Preparando pagamento...
+                        </span>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-2.5 text-sm sm:text-base font-bold uppercase tracking-[0.16em]">
+                            <IconCreditCard className="w-5 h-5" />
+                            Finalizar Pagamento
+                          </span>
+                          <span className="text-[11px] font-medium text-[#1d3026]/80">
+                            PIX ou Cartão de Crédito • Ambiente Seguro
+                          </span>
+                        </>
+                      )}
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => avisarWhatsApp(pedidoFinalizado)}
                       className="w-full bg-white hover:bg-[#F7F4EE] text-[#1d3026] border border-[#1d3026]/20 font-medium py-3.5 rounded-lg transition-colors text-xs uppercase tracking-[0.16em] flex items-center justify-center gap-2"
                     >
@@ -2250,7 +2376,9 @@ export default function HomeLoja() {
                       Enviar Receita no WhatsApp
                     </button>
 
-                    <p className="text-[11px] text-gray-500 pt-1">Pagamento seguro via PIX ou Cartão.</p>
+                    <p className="text-[11px] text-gray-500 pt-1">
+                      Caso precise pagar depois, este pedido ficará disponível em <strong>Meus Pedidos</strong>.
+                    </p>
                   </div>
                 </div>
               )}
@@ -2323,7 +2451,7 @@ export default function HomeLoja() {
             <div className="space-y-3">
               <h4 className="font-tradicional text-2xl text-white italic font-medium">Ótica Elos</h4>
               <p className="text-xs leading-relaxed text-white/65">
-                Curadoria de armações oftálmicas, solares e lentes sob medida com atendimento personalizado em Fortaleza.
+                Armações oftálmicas, solares e lentes sob medida com atendimento personalizado em Fortaleza.
               </p>
               <p className="text-[11px] text-white/45 pt-1">CNPJ: 52.294.947/0001-56</p>
             </div>
@@ -2396,7 +2524,7 @@ export default function HomeLoja() {
                 <div className="flex flex-wrap gap-2 text-[10px] uppercase tracking-wider text-white/75">
                   <span className="px-2.5 py-1 rounded border border-white/15">PIX</span>
                   <span className="px-2.5 py-1 rounded border border-white/15">Cartão</span>
-                  <span className="px-2.5 py-1 rounded border border-white/15">InfinitePay</span>
+                  <span className="px-2.5 py-1 rounded border border-white/15">Ambiente Seguro</span>
                 </div>
               </div>
             </div>
