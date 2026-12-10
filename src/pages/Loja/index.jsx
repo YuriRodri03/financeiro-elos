@@ -199,6 +199,13 @@ const IconShield = ({ className = 'w-4 h-4' }) => (
   </svg>
 );
 
+const IconEdit = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+  </svg>
+);
+
 const IconSpinner = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" className={`animate-spin ${className}`}>
     <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.25" />
@@ -942,7 +949,7 @@ function SecaoComoFunciona() {
     {
       numero: '02',
       titulo: 'Finalize com segurança',
-      descricao: 'Informe no checkout se o óculos será com grau ou apenas para descanso, escolha entrega ou retirada grátis e pague via PIX ou cartão.'
+      descricao: 'Informe na sacola se o óculos será com grau ou apenas para descanso, escolha entrega ou retirada grátis e pague via PIX ou cartão.'
     },
     {
       numero: '03',
@@ -1078,11 +1085,12 @@ export default function HomeLoja() {
 
   const catalogoRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const retornoVerificadoRef = useRef(false);
 
   const gatewayHandle = import.meta.env.VITE_INFINITEPAY_USER || '';
   const apiUrl = import.meta.env.VITE_API_URL || 'https://elos-server.onrender.com/api';
 
-  const [clienteLogado] = useState(() => {
+  const [clienteLogado, setClienteLogado] = useState(() => {
     try { return JSON.parse(localStorage.getItem('clienteLogadoElos') || 'null'); } catch { return null; }
   });
 
@@ -1096,17 +1104,19 @@ export default function HomeLoja() {
   const [cupomDigitado, setCupomDigitado] = useState('');
   const [cupomAtivo, setCupomAtivo] = useState(null);
   const [validandoCupom, setValidandoCupom] = useState(false);
+  const [mostrarCampoCupom, setMostrarCampoCupom] = useState(false);
 
   const [cepFrete, setCepFrete] = useState('');
   const [calculandoFrete, setCalculandoFrete] = useState(false);
   const [opcoesFrete, setOpcoesFrete] = useState([OPCAO_RETIRADA_FIXA]);
   const [freteSelecionado, setFreteSelecionado] = useState(OPCAO_RETIRADA_FIXA);
+  const [mostrarCalcFrete, setMostrarCalcFrete] = useState(false);
 
   const [mostrarCarrinho, setMostrarCarrinho] = useState(false);
-  const [etapaCheckout, setEtapaCheckout] = useState(0);
+  const [editandoDadosCheckout, setEditandoDadosCheckout] = useState(false);
   const [processando, setProcessando] = useState(false);
   const [pedidoFinalizado, setPedidoFinalizado] = useState(null);
-  const [abaAtiva, setAbaAtiva] = useState('VITRINE');
+  const [abaAtiva, setAbaAtiva] = useState('VITRINE'); // VITRINE | MEUS_PEDIDOS | MEUS_DADOS
   const [meusPedidos, setMeusPedidos] = useState([]);
 
   const [dadosCliente, setDadosCliente] = useState({
@@ -1117,6 +1127,17 @@ export default function HomeLoja() {
     temGrau: null
   });
 
+  // Formulário da aba "Meus Dados"
+  const [formPerfil, setFormPerfil] = useState({
+    nome: clienteLogado?.nome || '',
+    telefone: clienteLogado?.telefone || '',
+    email: clienteLogado?.email || '',
+    endereco: clienteLogado?.endereco || '',
+    novaSenha: '',
+    confirmarNovaSenha: ''
+  });
+  const [salvandoPerfil, setSalvandoPerfil] = useState(false);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -1126,7 +1147,7 @@ export default function HomeLoja() {
   const mostrarToast = useCallback((mensagem, tipo = 'info') => {
     setToast({ mensagem, tipo });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4500);
   }, []);
 
   const mapaPromocoes = useMemo(() => {
@@ -1162,21 +1183,22 @@ export default function HomeLoja() {
     localStorage.setItem('carrinhoVirtualElos', JSON.stringify(carrinho));
   }, [carrinho]);
 
-  const obterHeadersCliente = (comJson = false) => {
+  const obterHeadersCliente = useCallback((comJson = false) => {
     const h = {};
     if (comJson) h['Content-Type'] = 'application/json';
     if (clienteLogado?.token) h['Authorization'] = `Bearer ${clienteLogado.token}`;
     return h;
-  };
+  }, [clienteLogado]);
 
   const tratarSessaoClienteExpirada = useCallback(() => {
     localStorage.removeItem('clienteLogadoElos');
+    setClienteLogado(null);
     localStorage.setItem('redirect_pos_login', 'loja');
     mostrarToast('Sua sessão expirou. Faça login novamente.', 'aviso');
     navigate('/login');
   }, [navigate, mostrarToast]);
 
-  const recarregarMeusPedidos = async () => {
+  const recarregarMeusPedidos = useCallback(async () => {
     if (!clienteLogado?.token) {
       tratarSessaoClienteExpirada();
       return;
@@ -1191,7 +1213,54 @@ export default function HomeLoja() {
       }
       if (res.ok) setMeusPedidos(await res.json());
     } catch {}
-  };
+  }, [apiUrl, clienteLogado, obterHeadersCliente, tratarSessaoClienteExpirada]);
+
+  // Verifica retorno do pagamento na URL (?order_nsu=...&transaction_nsu=...&slug=...)
+  useEffect(() => {
+    if (retornoVerificadoRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const orderNsu = params.get('order_nsu');
+    const transactionNsu = params.get('transaction_nsu');
+    const slug = params.get('slug') || params.get('invoice_slug');
+
+    if (!orderNsu) return;
+    retornoVerificadoRef.current = true;
+
+    // Limpa os parâmetros da URL sem recarregar a página
+    window.history.replaceState({}, '', window.location.pathname);
+
+    (async () => {
+      if (transactionNsu && slug) {
+        try {
+          const res = await fetch(`${apiUrl}/infinitepay/verificar-pagamento`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order_nsu: orderNsu, transaction_nsu: transactionNsu, slug })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.paid) {
+            mostrarToast(`Pagamento do pedido #${orderNsu} confirmado com sucesso.`, 'sucesso');
+          } else {
+            mostrarToast(`Recebemos seu retorno do pedido #${orderNsu}. Assim que o pagamento compensar, o status será atualizado.`, 'info');
+          }
+        } catch {
+          mostrarToast(`Retorno do pedido #${orderNsu} registrado. Confira o status em Meus Pedidos.`, 'info');
+        }
+      } else {
+        mostrarToast(`Pedido #${orderNsu} localizado. Confira o status abaixo.`, 'info');
+      }
+
+      if (clienteLogado?.token) {
+        setAbaAtiva('MEUS_PEDIDOS');
+        try {
+          const resPedidos = await fetch(`${apiUrl}/meus-pedidos`, {
+            headers: { Authorization: `Bearer ${clienteLogado.token}` }
+          });
+          if (resPedidos.ok) setMeusPedidos(await resPedidos.json());
+        } catch {}
+      }
+    })();
+  }, [apiUrl, clienteLogado, mostrarToast]);
 
   useEffect(() => {
     if (abaAtiva !== 'MEUS_PEDIDOS' || !clienteLogado?.token) return;
@@ -1213,115 +1282,53 @@ export default function HomeLoja() {
     return () => { ativo = false; };
   }, [abaAtiva, clienteLogado, apiUrl, tratarSessaoClienteExpirada]);
 
-  // Função unificada de pagamento (usada no Checkout e em Meus Pedidos)
+  // Função unificada de pagamento (não envia phone_number e não desloga o cliente por erro do gateway)
   const iniciarPagamento = useCallback(async (pedido) => {
-    if (!pedido) return;
+    if (!pedido) return false;
     const idControle = pedido._id || pedido.id || pedido.numeroPedidoOnline;
     setPagandoPedidoId(idControle);
 
     try {
-      const itensBrutos = Array.isArray(pedido.itens) ? pedido.itens : [];
-      const valorTotalPedido = Number(pedido.valorTotal) || 0;
-      const freteValor = Number(pedido.freteValor) || 0;
-      const valorItensComDesconto = Math.max(0, valorTotalPedido - freteValor);
-
-      const subtotalOriginal = itensBrutos.reduce(
-        (acc, item) => acc + (Number(item.preco ?? item.valor ?? 0) * (Number(item.quantidade) || 1)),
-        0
-      );
-
-      let itensCheckout = [];
-
-      if (itensBrutos.length > 0 && subtotalOriginal > 0) {
-        const fatorDesconto = valorItensComDesconto > 0 ? valorItensComDesconto / subtotalOriginal : 1;
-        itensCheckout = itensBrutos
-          .map((item) => ({
-            quantity: Number(item.quantidade) || 1,
-            price: Math.round(Number(item.preco ?? item.valor ?? 0) * fatorDesconto * 100),
-            description: String(item.nome || 'Produto Ótica Elos').trim()
-          }))
-          .filter((i) => i.price > 0);
-      }
-
-      // Fallback caso o pedido salvo em Meus Pedidos não traga preço por item
-      if (itensCheckout.length === 0 && valorItensComDesconto > 0) {
-        const descricaoResumo = itensBrutos
-          .map((i) => i.nome)
-          .filter(Boolean)
-          .join(', ')
-          .slice(0, 120);
-
-        itensCheckout.push({
-          quantity: 1,
-          price: Math.round(valorItensComDesconto * 100),
-          description: descricaoResumo || `Pedido #${pedido.numeroPedidoOnline || idControle}`
-        });
-      }
-
-      if (freteValor > 0) {
-        itensCheckout.push({
-          quantity: 1,
-          price: Math.round(freteValor * 100),
-          description: `Frete: ${pedido.freteTipo || 'Entrega'}`
-        });
-      }
-
-      if (itensCheckout.length === 0) {
-        mostrarToast('Não foi possível calcular o valor deste pedido. Fale conosco no WhatsApp.', 'erro');
-        return;
-      }
-
-      const telLimpo = String(pedido.clienteTelefone || clienteLogado?.telefone || '').replace(/\D/g, '');
-      const customer = {
-        name: String(pedido.clienteNome || clienteLogado?.nome || 'Cliente Ótica Elos').trim()
-      };
-      if (telLimpo.length >= 10) {
-        customer.phone_number = telLimpo.startsWith('55') ? `+${telLimpo}` : `+55${telLimpo}`;
-      }
-
       const handleLimpo = String(gatewayHandle || '').replace(/^[$@]+/, '').trim();
+      const redirectUrl = window.location.origin.startsWith('https://')
+        ? `${window.location.origin}/loja`
+        : undefined;
+
       const payload = {
         ...(handleLimpo ? { handle: handleLimpo } : {}),
         order_nsu: String(pedido.numeroPedidoOnline || idControle),
-        ...(window.location.origin.startsWith('https://') ? { redirect_url: window.location.origin } : {}),
-        customer,
-        items: itensCheckout
+        ...(redirectUrl ? { redirect_url: redirectUrl } : {})
       };
 
       const res = await fetch(`${apiUrl}/infinitepay/checkout`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(clienteLogado?.token ? { Authorization: `Bearer ${clienteLogado.token}` } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-
-      if (res.status === 401) {
-        tratarSessaoClienteExpirada();
-        return;
-      }
 
       const data = await res.json().catch(() => ({}));
       const linkCheckout = data.url || data.link || data?.data?.url;
 
       if (res.ok && linkCheckout) {
-        const novaJanela = window.open(linkCheckout, '_blank');
-        if (!novaJanela) window.location.href = linkCheckout;
-      } else {
-        console.error('Erro no checkout:', res.status, data);
-        mostrarToast(
-          data.error || data.message || 'Não foi possível iniciar o pagamento agora. Tente novamente ou fale conosco no WhatsApp.',
-          'erro'
-        );
+        // Redireciona na mesma aba para evitar bloqueio de pop-up e voltar direto para /loja
+        window.location.href = linkCheckout;
+        return true;
       }
+
+      console.error('Erro no checkout:', res.status, data);
+      mostrarToast(
+        data.error || data.message || 'Não foi possível abrir o pagamento agora. Tente novamente em Meus Pedidos ou pelo WhatsApp.',
+        'erro'
+      );
+      return false;
     } catch (err) {
       console.error('Erro ao conectar com o pagamento:', err);
       mostrarToast('Erro de conexão ao iniciar o pagamento. Tente novamente em instantes.', 'erro');
+      return false;
     } finally {
       setPagandoPedidoId(null);
     }
-  }, [apiUrl, gatewayHandle, clienteLogado, mostrarToast, tratarSessaoClienteExpirada]);
+  }, [apiUrl, gatewayHandle, mostrarToast]);
 
   const produtoUpsell = useMemo(() => {
     return (produtos || []).find((p) => p.categoria === 'UPSELL' && p.quantidade > 0);
@@ -1419,6 +1426,7 @@ export default function HomeLoja() {
       const data = await res.json();
       if (data.valido) {
         setCupomAtivo(data.cupom);
+        setMostrarCampoCupom(false);
         mostrarToast(`Cupom ${data.cupom.codigo} aplicado.`, 'sucesso');
       } else {
         setCupomAtivo(null);
@@ -1508,22 +1516,17 @@ export default function HomeLoja() {
       mostrarToast('Peça adicionada à sacola.', 'sucesso');
     }
 
+    setPedidoFinalizado(null);
     setMostrarCarrinho(true);
-    setEtapaCheckout(0);
   }, [cupomAtivo, mostrarToast]);
 
   const removerDoCarrinho = (idProduto) => {
-    setCarrinho((prev) => {
-      const novo = prev.filter((item) => item._id !== idProduto);
-      if (novo.length === 0) setEtapaCheckout(0);
-      return novo;
-    });
+    setCarrinho((prev) => prev.filter((item) => item._id !== idProduto));
   };
 
   const limparCarrinhoCompleto = () => {
     if (!window.confirm('Deseja remover todos os itens da sacola?')) return;
     setCarrinho([]);
-    setEtapaCheckout(0);
     setCupomAtivo(null);
   };
 
@@ -1549,17 +1552,41 @@ export default function HomeLoja() {
     }, 50);
   };
 
-  const processarPedido = async (e) => {
-    e.preventDefault();
+  // Checkout em 1 clique: valida, cria o pedido e já abre o pagamento
+  const finalizarEPagar = async () => {
+    if (!clienteLogado) {
+      localStorage.setItem('redirect_pos_login', 'loja');
+      setMostrarCarrinho(false);
+      navigate('/login');
+      return;
+    }
+
+    if (!freteSelecionado) {
+      mostrarToast('Selecione uma opção de retirada ou entrega.', 'aviso');
+      return;
+    }
+
     const temArmacaoNoCarrinho = carrinho.some((i) => i.categoria === 'ARMAÇÃO');
     if (temArmacaoNoCarrinho && dadosCliente.temGrau === null) {
       mostrarToast('Selecione se as suas lentes terão grau ou não.', 'aviso');
       return;
     }
 
-    setProcessando(true);
+    if (!dadosCliente.nome.trim() || !dadosCliente.telefone.trim()) {
+      setEditandoDadosCheckout(true);
+      mostrarToast('Preencha seu nome e WhatsApp antes de finalizar.', 'aviso');
+      return;
+    }
 
     const isRetiradaNaLoja = freteSelecionado?.id === 'retirada';
+    if (!isRetiradaNaLoja && !String(dadosCliente.endereco || '').trim()) {
+      setEditandoDadosCheckout(true);
+      mostrarToast('Informe o endereço completo para entrega.', 'aviso');
+      return;
+    }
+
+    setProcessando(true);
+
     let enderecoFinal = isRetiradaNaLoja
       ? 'RETIRADA NA LOJA FÍSICA (Rua Viriato Ribeiro, 321A - Bela Vista)'
       : dadosCliente.endereco;
@@ -1573,7 +1600,7 @@ export default function HomeLoja() {
     const payload = {
       clienteNome: dadosCliente.nome,
       clienteTelefone: dadosCliente.telefone,
-      clienteCpf: dadosCliente.cpf,
+      clienteCpf: dadosCliente.cpf || clienteLogado?.cpf || '',
       clienteEndereco: enderecoFinal,
       itens: carrinho.map((item) => ({ id: item._id })),
       cupomUtilizado: cupomAtivo ? cupomAtivo.codigo : undefined,
@@ -1587,14 +1614,18 @@ export default function HomeLoja() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.pedido) {
         setPedidoFinalizado(data.pedido);
         setCarrinho([]);
         setCupomAtivo(null);
         setCupomDigitado('');
+        setMostrarCampoCupom(false);
         setFreteSelecionado(OPCAO_RETIRADA_FIXA);
-        setEtapaCheckout(2);
+        setEditandoDadosCheckout(false);
+
+        // Já tenta redirecionar automaticamente para o pagamento
+        await iniciarPagamento(data.pedido);
       } else {
         mostrarToast(data.error || 'Não foi possível gerar seu pedido.', 'erro');
       }
@@ -1602,6 +1633,77 @@ export default function HomeLoja() {
       mostrarToast('Erro ao conectar com o servidor.', 'erro');
     } finally {
       setProcessando(false);
+    }
+  };
+
+  // Salva alterações da aba "Meus Dados"
+  const salvarMeusDados = async (e) => {
+    e.preventDefault();
+    if (!clienteLogado?.token) {
+      tratarSessaoClienteExpirada();
+      return;
+    }
+
+    if (formPerfil.novaSenha) {
+      if (formPerfil.novaSenha.length < 6) {
+        mostrarToast('A nova senha precisa ter no mínimo 6 caracteres.', 'aviso');
+        return;
+      }
+      if (formPerfil.novaSenha !== formPerfil.confirmarNovaSenha) {
+        mostrarToast('As novas senhas não coincidem.', 'aviso');
+        return;
+      }
+    }
+
+    setSalvandoPerfil(true);
+    try {
+      const payload = {
+        nome: formPerfil.nome.trim(),
+        telefone: formPerfil.telefone.trim(),
+        email: formPerfil.email.trim().toLowerCase(),
+        endereco: formPerfil.endereco.trim(),
+        ...(formPerfil.novaSenha ? { novaSenha: formPerfil.novaSenha } : {})
+      };
+
+      const res = await fetch(`${apiUrl}/meus-dados`, {
+        method: 'PUT',
+        headers: obterHeadersCliente(true),
+        body: JSON.stringify(payload)
+      });
+
+      if (res.status === 401) {
+        tratarSessaoClienteExpirada();
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const atualizado = { ...clienteLogado, ...data };
+        localStorage.setItem('clienteLogadoElos', JSON.stringify(atualizado));
+        setClienteLogado(atualizado);
+        setDadosCliente((prev) => ({
+          ...prev,
+          nome: atualizado.nome || '',
+          telefone: atualizado.telefone || '',
+          endereco: atualizado.endereco || ''
+        }));
+        setFormPerfil((prev) => ({
+          ...prev,
+          nome: atualizado.nome || '',
+          telefone: atualizado.telefone || '',
+          email: atualizado.email || '',
+          endereco: atualizado.endereco || '',
+          novaSenha: '',
+          confirmarNovaSenha: ''
+        }));
+        mostrarToast('Seus dados foram atualizados com sucesso.', 'sucesso');
+      } else {
+        mostrarToast(data.error || 'Não foi possível salvar suas alterações.', 'erro');
+      }
+    } catch {
+      mostrarToast('Erro ao conectar com o servidor.', 'erro');
+    } finally {
+      setSalvandoPerfil(false);
     }
   };
 
@@ -1647,21 +1749,28 @@ export default function HomeLoja() {
     window.location.reload();
   };
 
-  const verificarLoginEAvancar = (destino) => {
-    if (clienteLogado) {
-      if (destino === 'HISTORICO') {
-        if (!clienteLogado.token) {
-          tratarSessaoClienteExpirada();
-          return;
-        }
-        setAbaAtiva('MEUS_PEDIDOS');
-      }
-      if (destino === 'CHECKOUT') setEtapaCheckout(1);
-    } else {
+  const abrirAreaCliente = (aba) => {
+    if (!clienteLogado) {
       localStorage.setItem('redirect_pos_login', 'loja');
       setMostrarCarrinho(false);
       navigate('/login');
+      return;
     }
+    if (!clienteLogado.token) {
+      tratarSessaoClienteExpirada();
+      return;
+    }
+    if (aba === 'MEUS_DADOS') {
+      setFormPerfil({
+        nome: clienteLogado.nome || '',
+        telefone: clienteLogado.telefone || '',
+        email: clienteLogado.email || '',
+        endereco: clienteLogado.endereco || '',
+        novaSenha: '',
+        confirmarNovaSenha: ''
+      });
+    }
+    setAbaAtiva(aba);
   };
 
   if (carregando) {
@@ -1670,6 +1779,8 @@ export default function HomeLoja() {
 
   const idPedidoFinalizado = pedidoFinalizado?._id || pedidoFinalizado?.id || pedidoFinalizado?.numeroPedidoOnline;
   const pagandoCheckoutAtual = Boolean(idPedidoFinalizado && pagandoPedidoId === idPedidoFinalizado);
+  const temArmacaoNaSacola = carrinho.some((i) => i.categoria === 'ARMAÇÃO');
+  const isRetirada = freteSelecionado?.id === 'retirada';
 
   return (
     <div className="min-h-screen bg-[#F7F4EE] text-[#1d3026] font-sans relative flex flex-col">
@@ -1716,19 +1827,25 @@ export default function HomeLoja() {
             </span>
           </button>
 
-          <div className="flex items-center gap-4 md:gap-6">
+          <div className="flex items-center gap-4 md:gap-5">
             <div className="hidden md:flex items-center gap-4 text-xs">
               {clienteLogado ? (
                 <>
                   <span className="text-[#1d3026] font-medium">
-                    Olá, {clienteLogado.nome.split(' ')[0]}
+                    Olá, {String(clienteLogado.nome || '').split(' ')[0]}
                   </span>
                   <span className="text-[#1d3026]/20">|</span>
                   <button
-                    onClick={() => verificarLoginEAvancar('HISTORICO')}
-                    className="text-[11px] uppercase tracking-[0.14em] text-[#1d3026] hover:text-[#8b7355] font-medium transition-colors"
+                    onClick={() => abrirAreaCliente('MEUS_PEDIDOS')}
+                    className={`text-[11px] uppercase tracking-[0.14em] font-medium transition-colors ${abaAtiva === 'MEUS_PEDIDOS' ? 'text-[#8b7355] underline underline-offset-4' : 'text-[#1d3026] hover:text-[#8b7355]'}`}
                   >
                     Meus Pedidos
+                  </button>
+                  <button
+                    onClick={() => abrirAreaCliente('MEUS_DADOS')}
+                    className={`text-[11px] uppercase tracking-[0.14em] font-medium transition-colors ${abaAtiva === 'MEUS_DADOS' ? 'text-[#8b7355] underline underline-offset-4' : 'text-[#1d3026] hover:text-[#8b7355]'}`}
+                  >
+                    Meus Dados
                   </button>
                   <button
                     onClick={handleSair}
@@ -1739,7 +1856,7 @@ export default function HomeLoja() {
                 </>
               ) : (
                 <button
-                  onClick={() => verificarLoginEAvancar('VITRINE')}
+                  onClick={() => abrirAreaCliente('MEUS_PEDIDOS')}
                   className="text-[11px] uppercase tracking-[0.16em] text-[#1d3026] hover:text-[#8b7355] font-medium transition-colors inline-flex items-center gap-2"
                 >
                   <IconUser className="w-4 h-4" />
@@ -1750,7 +1867,7 @@ export default function HomeLoja() {
 
             <button
               aria-label="Minha conta"
-              onClick={() => verificarLoginEAvancar(clienteLogado ? 'HISTORICO' : 'VITRINE')}
+              onClick={() => abrirAreaCliente('MEUS_PEDIDOS')}
               className="md:hidden w-9 h-9 flex items-center justify-center rounded-full border border-[#1d3026]/15 text-[#1d3026] bg-white"
             >
               <IconUser className="w-4 h-4" />
@@ -1758,7 +1875,7 @@ export default function HomeLoja() {
 
             <button
               aria-label="Abrir sacola"
-              onClick={() => { setMostrarCarrinho(true); if (etapaCheckout === 2) setEtapaCheckout(0); }}
+              onClick={() => setMostrarCarrinho(true)}
               className="relative px-3.5 py-2 rounded-lg border border-[#1d3026]/15 bg-white hover:bg-[#1d3026] hover:text-[#F7F4EE] text-[#1d3026] transition-colors inline-flex items-center gap-2"
             >
               <IconBag className="w-4 h-4" />
@@ -1773,7 +1890,7 @@ export default function HomeLoja() {
         </div>
       </header>
 
-      {abaAtiva === 'VITRINE' ? (
+      {abaAtiva === 'VITRINE' && (
         <>
           <HeroEditorial
             produtosDestaque={produtosDestaqueHero}
@@ -1901,15 +2018,24 @@ export default function HomeLoja() {
           <SecaoComoFunciona />
           <SecaoLojaFisica />
         </>
-      ) : (
-        /* ÁREA MEUS PEDIDOS */
-        <main className="max-w-4xl w-full mx-auto px-4 sm:px-6 py-14 md:py-20 flex-1" style={{ animation: 'fadeUp 0.35s ease forwards' }}>
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-8 mb-8 border-b border-[#1d3026]/10">
+      )}
+
+      {/* ÁREA DO CLIENTE: MEUS PEDIDOS */}
+      {abaAtiva === 'MEUS_PEDIDOS' && (
+        <main className="max-w-4xl w-full mx-auto px-4 sm:px-6 py-12 md:py-16 flex-1" style={{ animation: 'fadeUp 0.35s ease forwards' }}>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-8 border-b border-[#1d3026]/10">
             <div>
               <p className="text-[10px] uppercase tracking-[0.2em] text-[#8b7355] font-semibold">Minha Conta</p>
               <h2 className="text-3xl md:text-4xl font-tradicional text-[#1d3026] italic mt-1">Seus Pedidos</h2>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => abrirAreaCliente('MEUS_DADOS')}
+                className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#1d3026] bg-white hover:bg-[#EFECE5] px-4 py-2.5 rounded-lg transition-colors border border-[#1d3026]/15 inline-flex items-center gap-1.5"
+              >
+                <IconEdit className="w-3.5 h-3.5" />
+                Meus Dados
+              </button>
               <button
                 onClick={() => setAbaAtiva('VITRINE')}
                 className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#1d3026] bg-white hover:bg-[#1d3026] hover:text-white px-4 py-2.5 rounded-lg transition-colors border border-[#1d3026]/15"
@@ -2033,27 +2159,150 @@ export default function HomeLoja() {
         </main>
       )}
 
-      {/* SACOLA / CHECKOUT DRAWER */}
+      {/* ÁREA DO CLIENTE: MEUS DADOS */}
+      {abaAtiva === 'MEUS_DADOS' && (
+        <main className="max-w-2xl w-full mx-auto px-4 sm:px-6 py-12 md:py-16 flex-1" style={{ animation: 'fadeUp 0.35s ease forwards' }}>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-8 border-b border-[#1d3026]/10">
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#8b7355] font-semibold">Minha Conta</p>
+              <h2 className="text-3xl md:text-4xl font-tradicional text-[#1d3026] italic mt-1">Meus Dados</h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => abrirAreaCliente('MEUS_PEDIDOS')}
+                className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#1d3026] bg-white hover:bg-[#EFECE5] px-4 py-2.5 rounded-lg transition-colors border border-[#1d3026]/15"
+              >
+                Meus Pedidos
+              </button>
+              <button
+                onClick={() => setAbaAtiva('VITRINE')}
+                className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#1d3026] bg-white hover:bg-[#1d3026] hover:text-white px-4 py-2.5 rounded-lg transition-colors border border-[#1d3026]/15"
+              >
+                Voltar à Vitrine
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={salvarMeusDados} className="bg-white rounded-xl p-6 sm:p-8 border border-[#1d3026]/10 space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Nome Completo</label>
+                <input
+                  type="text"
+                  required
+                  value={formPerfil.nome}
+                  onChange={(e) => setFormPerfil({ ...formPerfil, nome: e.target.value })}
+                  className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">CPF (não alterável)</label>
+                <input
+                  type="text"
+                  disabled
+                  value={clienteLogado?.cpf || ''}
+                  className="w-full px-4 py-3 bg-[#EFECE5] border border-[#1d3026]/10 rounded-lg text-sm text-gray-500 cursor-not-allowed"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">WhatsApp / Celular</label>
+                <input
+                  type="tel"
+                  required
+                  value={formPerfil.telefone}
+                  onChange={(e) => setFormPerfil({ ...formPerfil, telefone: handleMascaraTel(e.target.value) })}
+                  placeholder="(85) 90000-0000"
+                  className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">E-mail</label>
+                <input
+                  type="email"
+                  required
+                  value={formPerfil.email}
+                  onChange={(e) => setFormPerfil({ ...formPerfil, email: e.target.value })}
+                  className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Endereço Padrão de Entrega</label>
+              <textarea
+                rows="2"
+                placeholder="Rua, número, bairro, complemento e cidade..."
+                value={formPerfil.endereco}
+                onChange={(e) => setFormPerfil({ ...formPerfil, endereco: e.target.value })}
+                className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026] resize-none"
+              />
+            </div>
+
+            <div className="pt-5 border-t border-[#1d3026]/10 space-y-4">
+              <p className="text-[10px] font-semibold text-[#8b7355] uppercase tracking-[0.16em]">
+                Alterar Senha (opcional)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Nova Senha</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Mínimo 6 caracteres"
+                    value={formPerfil.novaSenha}
+                    onChange={(e) => setFormPerfil({ ...formPerfil, novaSenha: e.target.value })}
+                    className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026]"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Confirmar Nova Senha</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Repita a nova senha"
+                    value={formPerfil.confirmarNovaSenha}
+                    onChange={(e) => setFormPerfil({ ...formPerfil, confirmarNovaSenha: e.target.value })}
+                    className="w-full px-4 py-3 bg-[#F7F4EE]/50 border border-[#1d3026]/15 rounded-lg outline-none focus:bg-white focus:border-[#c5a880] text-sm text-[#1d3026]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={salvandoPerfil}
+                className="w-full sm:w-auto px-8 py-3.5 bg-[#1d3026] hover:bg-[#2a4336] text-[#F7F4EE] font-medium rounded-lg text-xs uppercase tracking-[0.18em] transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {salvandoPerfil ? <><IconSpinner className="w-4 h-4" /> Salvando...</> : 'Salvar Alterações'}
+              </button>
+            </div>
+          </form>
+        </main>
+      )}
+
+      {/* SACOLA / CHECKOUT SIMPLIFICADO EM 1 ETAPA */}
       {mostrarCarrinho && (
         <div className="fixed inset-0 z-[100] flex justify-end">
           <div className="absolute inset-0 bg-[#14231b]/55 backdrop-blur-sm" onClick={() => { if (!processando) setMostrarCarrinho(false); }} />
 
           <div className="relative w-full max-w-[440px] bg-white h-full shadow-2xl flex flex-col overflow-hidden" style={{ animation: 'fadeUp 0.25s ease forwards' }}>
-            <div className="px-6 py-5 border-b border-[#1d3026]/10 flex justify-between items-center bg-[#F7F4EE]">
+            <div className="px-6 py-4 border-b border-[#1d3026]/10 flex justify-between items-center bg-[#F7F4EE]">
               <div>
                 <h2 className="text-2xl font-tradicional italic font-medium text-[#1d3026]">
-                  {etapaCheckout === 0 && 'Sua Sacola'}
-                  {etapaCheckout === 1 && 'Finalizar Pedido'}
-                  {etapaCheckout === 2 && 'Pedido Reservado'}
+                  {pedidoFinalizado ? 'Pedido Reservado' : 'Sua Sacola'}
                 </h2>
                 <p className="text-[10px] uppercase tracking-[0.18em] text-[#8b7355] font-semibold mt-0.5">
-                  {etapaCheckout === 0 && `${carrinho.length} ${carrinho.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
-                  {etapaCheckout === 1 && 'Confirme seus dados'}
-                  {etapaCheckout === 2 && 'Conclua o pagamento abaixo'}
+                  {pedidoFinalizado
+                    ? `Pedido #${pedidoFinalizado.numeroPedidoOnline}`
+                    : `${carrinho.length} ${carrinho.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {etapaCheckout === 0 && carrinho.length > 1 && (
+                {!pedidoFinalizado && carrinho.length > 1 && (
                   <button
                     onClick={limparCarrinhoCompleto}
                     className="px-3 py-1.5 bg-white border border-[#1d3026]/15 rounded-lg text-[10px] font-medium uppercase tracking-wider text-gray-500 hover:text-[#8B2635] transition-colors"
@@ -2069,268 +2318,16 @@ export default function HomeLoja() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 bg-white custom-scrollbar">
-              {etapaCheckout === 0 && (
-                <div className="space-y-4">
-                  {carrinho.length === 0 ? (
-                    <div className="text-center text-gray-500 py-16 flex flex-col items-center">
-                      <IconBag className="w-12 h-12 text-[#1d3026]/20 mb-4" />
-                      <p className="text-sm font-medium text-[#1d3026] mb-1">Sua sacola está vazia</p>
-                      <p className="text-xs text-gray-500 mb-6">Explore nossa vitrine e escolha sua nova armação.</p>
-                      <button
-                        onClick={() => setMostrarCarrinho(false)}
-                        className="px-6 py-3 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-xs font-medium uppercase tracking-[0.16em] hover:bg-[#2a4336] transition-colors"
-                      >
-                        Continuar Comprando
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      {carrinho.map((item) => {
-                        const fotoCapa = (item.fotos && item.fotos.length > 0) ? item.fotos[0] : item.foto;
-                        const urlMini = montarUrlFoto(fotoCapa, {
-                          apiUrl,
-                          productId: item._id || item.id
-                        });
-                        return (
-                          <div key={item._id} className="flex items-center gap-4 bg-[#F7F4EE] p-3.5 rounded-xl border border-[#1d3026]/10">
-                            <div className="w-20 h-20 bg-white rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center border border-[#1d3026]/10 p-1.5">
-                              {urlMini && (
-                                <img
-                                  src={urlMini}
-                                  alt={item.nome}
-                                  loading="lazy"
-                                  decoding="async"
-                                  className="w-16 h-16 object-contain"
-                                  onError={(e) => { e.target.style.display = 'none'; }}
-                                />
-                              )}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className="text-xs font-medium text-[#1d3026] line-clamp-2">{item.nome}</h4>
-                              <p className="text-[10px] uppercase tracking-wider text-gray-500 mt-1 mb-1.5">Ref: {item.referencia || 'N/A'}</p>
-                              <div className="flex gap-2 items-baseline">
-                                <p className="text-sm font-tradicional italic font-semibold text-[#1d3026]">
-                                  {Number(item.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                                </p>
-                                {item.precoOriginal && (
-                                  <p className="text-[10px] text-gray-400 line-through">
-                                    R$ {Number(item.precoOriginal).toFixed(2)}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => removerDoCarrinho(item._id)}
-                              aria-label={`Remover ${item.nome}`}
-                              className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#8B2635] transition-colors bg-white border border-[#1d3026]/10"
-                            >
-                              <IconClose className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-
-                      {/* UPSELL COM ESTÉTICA EDITORIAL */}
-                      {produtoUpsell && carrinho.some((i) => i.categoria === 'ARMAÇÃO') && !idsNoCarrinho.has(produtoUpsell._id) && (
-                        <div className="mt-5 bg-[#EFECE5] border border-[#c5a880]/50 rounded-xl p-4 space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8b7355]">
-                                Oferta Exclusiva de Combo
-                              </span>
-                              <h4 className="text-sm font-semibold text-[#1d3026] mt-0.5">{produtoUpsell.nome}</h4>
-                              <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-                                Condição especial liberada por você estar levando uma armação.
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => adicionarAoCarrinho(produtoUpsell)}
-                            className="w-full bg-[#1d3026] hover:bg-[#c5a880] hover:text-[#1d3026] text-[#F7F4EE] text-[11px] font-medium uppercase tracking-[0.14em] py-3 rounded-lg transition-colors"
-                          >
-                            Adicionar por {Number(produtoUpsell.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                          </button>
-                        </div>
-                      )}
-
-                      {/* FRETE */}
-                      <div className="pt-5 mt-5 border-t border-[#1d3026]/10">
-                        <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em] mb-3">Entrega ou Retirada</p>
-
-                        <div className="space-y-2 mb-4">
-                          {opcoesFrete.map((opcao) => (
-                            <label
-                              key={opcao.id}
-                              className={`flex items-center justify-between p-3.5 rounded-lg border cursor-pointer transition-colors ${
-                                freteSelecionado?.id === opcao.id
-                                  ? 'border-[#1d3026] bg-[#F7F4EE]'
-                                  : 'border-[#1d3026]/15 bg-white hover:border-[#c5a880]'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3">
-                                <input
-                                  type="radio"
-                                  name="frete"
-                                  checked={freteSelecionado?.id === opcao.id}
-                                  onChange={() => setFreteSelecionado(opcao)}
-                                  className="w-4 h-4 accent-[#1d3026]"
-                                />
-                                <div>
-                                  <span className="text-xs font-medium text-[#1d3026] flex items-center gap-1.5">
-                                    {opcao.id === 'retirada' ? <IconStore className="w-3.5 h-3.5 text-[#8b7355]" /> : <IconTruck className="w-3.5 h-3.5 text-[#8b7355]" />}
-                                    {opcao.nome}
-                                  </span>
-                                  <span className="text-[10px] text-gray-500 block mt-0.5">
-                                    {opcao.id === 'retirada' ? 'Rua Viriato Ribeiro, 321A - Bela Vista' : `Prazo: ${opcao.prazo}`}
-                                  </span>
-                                </div>
-                              </div>
-                              <span className={`text-xs font-semibold ${opcao.valor === 0 ? 'text-emerald-800' : 'text-[#1d3026]'}`}>
-                                {opcao.valor === 0 ? 'Grátis' : Number(opcao.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-
-                        <div className="bg-[#F7F4EE] p-3.5 rounded-xl border border-[#1d3026]/10">
-                          <span className="text-[10px] font-medium uppercase text-gray-500 tracking-wider block mb-2">
-                            Calcular entrega por CEP
-                          </span>
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              placeholder="00000-000"
-                              value={cepFrete}
-                              onChange={(e) => setCepFrete(handleMascaraCep(e.target.value))}
-                              className="flex-1 px-3.5 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs font-medium tracking-widest text-[#1d3026]"
-                            />
-                            <button
-                              onClick={calcularFrete}
-                              disabled={calculandoFrete || cepFrete.length < 9}
-                              className="px-4 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-[10px] font-medium uppercase tracking-[0.14em] hover:bg-[#2a4336] transition-colors disabled:opacity-40"
-                            >
-                              {calculandoFrete ? <IconSpinner className="w-3.5 h-3.5" /> : 'Calcular'}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* CUPOM */}
-                      <div className="pt-5 mt-5 border-t border-[#1d3026]/10">
-                        <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em] mb-3">Cupom de Desconto</p>
-
-                        {temPromocaoNoCarrinho ? (
-                          <div className="bg-[#F7F4EE] border border-[#1d3026]/10 rounded-lg p-3.5 text-center">
-                            <p className="text-[11px] text-gray-600">
-                              Cupons não são cumulativos com itens em promoção na sacola.
-                            </p>
-                          </div>
-                        ) : !cupomAtivo ? (
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              placeholder="Digite o código"
-                              value={cupomDigitado}
-                              onChange={(e) => setCupomDigitado(e.target.value.toUpperCase())}
-                              className="flex-1 px-3.5 py-2.5 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs font-medium uppercase tracking-widest text-[#1d3026]"
-                            />
-                            <button
-                              onClick={validarCupomServidor}
-                              disabled={validandoCupom || !cupomDigitado}
-                              className="px-5 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-[10px] font-medium uppercase tracking-[0.14em] hover:bg-[#2a4336] transition-colors disabled:opacity-50"
-                            >
-                              {validandoCupom ? '...' : 'Aplicar'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
-                            <div className="flex items-center gap-2.5">
-                              <IconTag className="w-4 h-4 text-emerald-700" />
-                              <div>
-                                <p className="text-xs font-semibold text-emerald-900 uppercase tracking-wider">{cupomAtivo.codigo}</p>
-                                <p className="text-[10px] text-emerald-700">Desconto aplicado</p>
-                              </div>
-                            </div>
-                            <button onClick={() => { setCupomAtivo(null); setCupomDigitado(''); }} aria-label="Remover cupom" className="text-emerald-700 hover:text-[#8B2635]">
-                              <IconClose className="w-4 h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {etapaCheckout === 1 && (
-                <form id="formCheckout" onSubmit={processarPedido} className="space-y-5 pb-4">
-                  <div className="bg-[#F7F4EE] p-4 rounded-xl border border-[#1d3026]/10">
-                    <p className="text-xs text-[#1d3026] leading-relaxed">
-                      Confirme seus dados de contato para reservar as peças e liberar o pagamento.
-                    </p>
-                  </div>
-
-                  {carrinho.some((i) => i.categoria === 'ARMAÇÃO') && (
-                    <div className="space-y-2.5 pb-4 border-b border-[#1d3026]/10">
-                      <label className="text-[10px] font-semibold text-[#8b7355] uppercase tracking-[0.16em] block">Sobre suas lentes</label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setDadosCliente({ ...dadosCliente, temGrau: false })}
-                          className={`p-3.5 rounded-lg border transition-colors text-left ${dadosCliente.temGrau === false ? 'bg-[#1d3026] text-[#F7F4EE] border-[#1d3026]' : 'bg-white text-gray-600 border-[#1d3026]/15 hover:border-[#c5a880]'}`}
-                        >
-                          <span className={`block uppercase tracking-wider text-[10px] font-semibold ${dadosCliente.temGrau === false ? 'text-[#c5a880]' : 'text-gray-400'}`}>Sem Grau</span>
-                          <span className="text-xs font-medium mt-0.5 block">Apenas para descanso</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDadosCliente({ ...dadosCliente, temGrau: true })}
-                          className={`p-3.5 rounded-lg border transition-colors text-left ${dadosCliente.temGrau === true ? 'bg-[#1d3026] text-[#F7F4EE] border-[#1d3026]' : 'bg-white text-gray-600 border-[#1d3026]/15 hover:border-[#c5a880]'}`}
-                        >
-                          <span className={`block uppercase tracking-wider text-[10px] font-semibold ${dadosCliente.temGrau === true ? 'text-[#c5a880]' : 'text-gray-400'}`}>Com Grau</span>
-                          <span className="text-xs font-medium mt-0.5 block">Vou enviar a receita</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Nome Completo</label>
-                    <input type="text" required value={dadosCliente.nome} onChange={(e) => setDadosCliente({ ...dadosCliente, nome: e.target.value })} className="w-full px-4 py-3 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-sm text-[#1d3026]" />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">WhatsApp</label>
-                    <input type="tel" required value={dadosCliente.telefone} onChange={(e) => setDadosCliente({ ...dadosCliente, telefone: handleMascaraTel(e.target.value) })} className="w-full px-4 py-3 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-sm text-[#1d3026]" />
-                  </div>
-
-                  {freteSelecionado?.id === 'retirada' ? (
-                    <div className="bg-[#F7F4EE] border border-[#1d3026]/15 p-4 rounded-xl space-y-1">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#1d3026] flex items-center gap-1.5">
-                        <IconStore className="w-3.5 h-3.5 text-[#8b7355]" />
-                        Retirada na Loja (Grátis)
-                      </span>
-                      <p className="text-xs font-medium text-[#1d3026]">Rua Viriato Ribeiro, 321A — Bela Vista, Fortaleza-CE</p>
-                      <p className="text-[11px] text-gray-500">Avisaremos no seu WhatsApp assim que o pedido estiver pronto.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.14em]">Endereço Completo</label>
-                      <textarea required rows="3" placeholder="Rua, número, bairro, complemento e ponto de referência..." value={dadosCliente.endereco || ''} onChange={(e) => setDadosCliente({ ...dadosCliente, endereco: e.target.value })} className="w-full px-4 py-3 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-sm text-[#1d3026] resize-none" />
-                    </div>
-                  )}
-                </form>
-              )}
-
-              {etapaCheckout === 2 && pedidoFinalizado && (
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 bg-white custom-scrollbar">
+              {pedidoFinalizado ? (
+                /* TELA DE CONFIRMAÇÃO / FALLBACK DE PAGAMENTO */
                 <div className="text-center flex flex-col h-full pt-3">
                   <div className="w-16 h-16 bg-[#1d3026] text-[#c5a880] rounded-full flex items-center justify-center mx-auto mb-4">
                     <IconCheck className="w-7 h-7" />
                   </div>
                   <h3 className="font-tradicional text-3xl italic font-medium text-[#1d3026] mb-1.5">Reserva concluída</h3>
                   <p className="text-xs text-gray-600 mb-5 px-3 leading-relaxed">
-                    Pedido <span className="font-semibold text-[#1d3026]">#{pedidoFinalizado.numeroPedidoOnline}</span> separado. Conclua o pagamento para confirmar sua compra.
+                    Pedido <span className="font-semibold text-[#1d3026]">#{pedidoFinalizado.numeroPedidoOnline}</span> separado. Se o pagamento não abriu automaticamente, clique no botão abaixo.
                   </p>
 
                   <div className="bg-[#F7F4EE] p-5 rounded-xl border border-[#1d3026]/10 mb-6">
@@ -2342,7 +2339,6 @@ export default function HomeLoja() {
                   </div>
 
                   <div className="mt-auto space-y-3">
-                    {/* BOTÃO FINAL DE PAGAMENTO EM DESTAQUE */}
                     <button
                       type="button"
                       disabled={pagandoCheckoutAtual}
@@ -2352,7 +2348,7 @@ export default function HomeLoja() {
                       {pagandoCheckoutAtual ? (
                         <span className="inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-[0.16em]">
                           <IconSpinner className="w-5 h-5" />
-                          Preparando pagamento...
+                          Abrindo pagamento...
                         </span>
                       ) : (
                         <>
@@ -2376,17 +2372,289 @@ export default function HomeLoja() {
                       Enviar Receita no WhatsApp
                     </button>
 
-                    <p className="text-[11px] text-gray-500 pt-1">
-                      Caso precise pagar depois, este pedido ficará disponível em <strong>Meus Pedidos</strong>.
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => { setMostrarCarrinho(false); setPedidoFinalizado(null); abrirAreaCliente('MEUS_PEDIDOS'); }}
+                      className="w-full text-[11px] font-medium text-[#8b7355] hover:text-[#1d3026] underline underline-offset-4 py-1"
+                    >
+                      Acompanhar em Meus Pedidos
+                    </button>
                   </div>
+                </div>
+              ) : carrinho.length === 0 ? (
+                <div className="text-center text-gray-500 py-16 flex flex-col items-center">
+                  <IconBag className="w-12 h-12 text-[#1d3026]/20 mb-4" />
+                  <p className="text-sm font-medium text-[#1d3026] mb-1">Sua sacola está vazia</p>
+                  <p className="text-xs text-gray-500 mb-6">Explore nossa vitrine e escolha sua nova armação.</p>
+                  <button
+                    onClick={() => setMostrarCarrinho(false)}
+                    className="px-6 py-3 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-xs font-medium uppercase tracking-[0.16em] hover:bg-[#2a4336] transition-colors"
+                  >
+                    Continuar Comprando
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* ITENS */}
+                  <div className="space-y-2.5">
+                    {carrinho.map((item) => {
+                      const fotoCapa = (item.fotos && item.fotos.length > 0) ? item.fotos[0] : item.foto;
+                      const urlMini = montarUrlFoto(fotoCapa, { apiUrl, productId: item._id || item.id });
+                      return (
+                        <div key={item._id} className="flex items-center gap-3.5 bg-[#F7F4EE] p-3 rounded-xl border border-[#1d3026]/10">
+                          <div className="w-16 h-16 bg-white rounded-lg overflow-hidden flex-shrink-0 flex items-center justify-center border border-[#1d3026]/10 p-1">
+                            {urlMini && (
+                              <img
+                                src={urlMini}
+                                alt={item.nome}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-14 h-14 object-contain"
+                                onError={(e) => { e.target.style.display = 'none'; }}
+                              />
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-xs font-medium text-[#1d3026] line-clamp-1">{item.nome}</h4>
+                            <div className="flex gap-2 items-baseline mt-1">
+                              <p className="text-sm font-tradicional italic font-semibold text-[#1d3026]">
+                                {Number(item.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                              </p>
+                              {item.precoOriginal && (
+                                <p className="text-[10px] text-gray-400 line-through">
+                                  R$ {Number(item.precoOriginal).toFixed(2)}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => removerDoCarrinho(item._id)}
+                            aria-label={`Remover ${item.nome}`}
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#8B2635] transition-colors bg-white border border-[#1d3026]/10"
+                          >
+                            <IconClose className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* UPSELL COMPACTO */}
+                  {produtoUpsell && temArmacaoNaSacola && !idsNoCarrinho.has(produtoUpsell._id) && (
+                    <div className="bg-[#EFECE5] border border-[#c5a880]/50 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-[#8b7355] block">
+                          Combo Especial
+                        </span>
+                        <p className="text-xs font-semibold text-[#1d3026] truncate">{produtoUpsell.nome}</p>
+                      </div>
+                      <button
+                        onClick={() => adicionarAoCarrinho(produtoUpsell)}
+                        className="flex-shrink-0 bg-[#1d3026] hover:bg-[#c5a880] hover:text-[#1d3026] text-[#F7F4EE] text-[10px] font-medium uppercase tracking-wider px-3 py-2 rounded-lg transition-colors"
+                      >
+                        + {Number(produtoUpsell.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* LENTES (QUANDO HOUVER ARMAÇÃO) */}
+                  {temArmacaoNaSacola && (
+                    <div className="pt-3 border-t border-[#1d3026]/10 space-y-2">
+                      <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em]">Suas lentes</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDadosCliente({ ...dadosCliente, temGrau: false })}
+                          className={`p-3 rounded-lg border transition-colors text-left ${dadosCliente.temGrau === false ? 'bg-[#1d3026] text-[#F7F4EE] border-[#1d3026]' : 'bg-white text-gray-600 border-[#1d3026]/15 hover:border-[#c5a880]'}`}
+                        >
+                          <span className={`block uppercase tracking-wider text-[10px] font-semibold ${dadosCliente.temGrau === false ? 'text-[#c5a880]' : 'text-gray-400'}`}>Sem Grau</span>
+                          <span className="text-xs font-medium block mt-0.5">Descanso / Estética</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDadosCliente({ ...dadosCliente, temGrau: true })}
+                          className={`p-3 rounded-lg border transition-colors text-left ${dadosCliente.temGrau === true ? 'bg-[#1d3026] text-[#F7F4EE] border-[#1d3026]' : 'bg-white text-gray-600 border-[#1d3026]/15 hover:border-[#c5a880]'}`}
+                        >
+                          <span className={`block uppercase tracking-wider text-[10px] font-semibold ${dadosCliente.temGrau === true ? 'text-[#c5a880]' : 'text-gray-400'}`}>Com Grau</span>
+                          <span className="text-xs font-medium block mt-0.5">Enviarei a receita</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* RECEBIMENTO COMPACTO */}
+                  <div className="pt-3 border-t border-[#1d3026]/10 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em]">Recebimento</p>
+                      <button
+                        type="button"
+                        onClick={() => setMostrarCalcFrete((v) => !v)}
+                        className="text-[11px] font-medium text-[#8b7355] hover:text-[#1d3026] underline underline-offset-2"
+                      >
+                        {mostrarCalcFrete ? 'Ocultar CEP' : 'Receber em casa (CEP)'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {opcoesFrete.map((opcao) => (
+                        <label
+                          key={opcao.id}
+                          className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${
+                            freteSelecionado?.id === opcao.id
+                              ? 'border-[#1d3026] bg-[#F7F4EE]'
+                              : 'border-[#1d3026]/15 bg-white hover:border-[#c5a880]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="frete"
+                              checked={freteSelecionado?.id === opcao.id}
+                              onChange={() => setFreteSelecionado(opcao)}
+                              className="w-3.5 h-3.5 accent-[#1d3026]"
+                            />
+                            <div>
+                              <span className="text-xs font-medium text-[#1d3026] flex items-center gap-1.5">
+                                {opcao.id === 'retirada' ? <IconStore className="w-3.5 h-3.5 text-[#8b7355]" /> : <IconTruck className="w-3.5 h-3.5 text-[#8b7355]" />}
+                                {opcao.nome}
+                              </span>
+                              <span className="text-[10px] text-gray-500 block">
+                                {opcao.id === 'retirada' ? 'Rua Viriato Ribeiro, 321A - Bela Vista' : `Prazo: ${opcao.prazo}`}
+                              </span>
+                            </div>
+                          </div>
+                          <span className={`text-xs font-semibold ${opcao.valor === 0 ? 'text-emerald-800' : 'text-[#1d3026]'}`}>
+                            {opcao.valor === 0 ? 'Grátis' : Number(opcao.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+
+                    {mostrarCalcFrete && (
+                      <div className="flex gap-2 pt-1">
+                        <input
+                          type="text"
+                          placeholder="Digite seu CEP (00000-000)"
+                          value={cepFrete}
+                          onChange={(e) => setCepFrete(handleMascaraCep(e.target.value))}
+                          className="flex-1 px-3 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs font-medium tracking-widest text-[#1d3026]"
+                        />
+                        <button
+                          type="button"
+                          onClick={calcularFrete}
+                          disabled={calculandoFrete || cepFrete.length < 9}
+                          className="px-4 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-[10px] font-medium uppercase tracking-[0.14em] hover:bg-[#2a4336] transition-colors disabled:opacity-40"
+                        >
+                          {calculandoFrete ? <IconSpinner className="w-3.5 h-3.5" /> : 'Calcular'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* RESUMO DOS DADOS DO CLIENTE (QUANDO LOGADO) */}
+                  {clienteLogado && (
+                    <div className="pt-3 border-t border-[#1d3026]/10 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-semibold uppercase text-[#8b7355] tracking-[0.16em]">Seus Dados</p>
+                        <button
+                          type="button"
+                          onClick={() => setEditandoDadosCheckout((v) => !v)}
+                          className="text-[11px] font-medium text-[#8b7355] hover:text-[#1d3026] underline underline-offset-2"
+                        >
+                          {editandoDadosCheckout ? 'Fechar' : 'Alterar'}
+                        </button>
+                      </div>
+
+                      {!editandoDadosCheckout ? (
+                        <div className="bg-[#F7F4EE] p-3 rounded-lg border border-[#1d3026]/10 text-xs space-y-0.5">
+                          <p className="font-medium text-[#1d3026] truncate">{dadosCliente.nome}</p>
+                          <p className="text-gray-600">{dadosCliente.telefone || 'WhatsApp não informado'}</p>
+                          {!isRetirada && (
+                            <p className="text-gray-600 pt-0.5 line-clamp-2">
+                              {dadosCliente.endereco || 'Informe seu endereço de entrega'}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5 bg-[#F7F4EE] p-3.5 rounded-xl border border-[#1d3026]/10">
+                          <input
+                            type="text"
+                            placeholder="Nome completo"
+                            value={dadosCliente.nome}
+                            onChange={(e) => setDadosCliente({ ...dadosCliente, nome: e.target.value })}
+                            className="w-full px-3 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs text-[#1d3026]"
+                          />
+                          <input
+                            type="tel"
+                            placeholder="WhatsApp"
+                            value={dadosCliente.telefone}
+                            onChange={(e) => setDadosCliente({ ...dadosCliente, telefone: handleMascaraTel(e.target.value) })}
+                            className="w-full px-3 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs text-[#1d3026]"
+                          />
+                          {!isRetirada && (
+                            <textarea
+                              rows="2"
+                              placeholder="Endereço completo para entrega..."
+                              value={dadosCliente.endereco}
+                              onChange={(e) => setDadosCliente({ ...dadosCliente, endereco: e.target.value })}
+                              className="w-full px-3 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs text-[#1d3026] resize-none"
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* CUPOM RECOLHIDO POR PADRÃO */}
+                  {!temPromocaoNoCarrinho && (
+                    <div className="pt-2 border-t border-[#1d3026]/10">
+                      {cupomAtivo ? (
+                        <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                          <div className="flex items-center gap-2">
+                            <IconTag className="w-3.5 h-3.5 text-emerald-700" />
+                            <span className="text-xs font-semibold text-emerald-900 uppercase">{cupomAtivo.codigo}</span>
+                          </div>
+                          <button onClick={() => { setCupomAtivo(null); setCupomDigitado(''); }} aria-label="Remover cupom" className="text-emerald-700 hover:text-[#8B2635]">
+                            <IconClose className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : !mostrarCampoCupom ? (
+                        <button
+                          type="button"
+                          onClick={() => setMostrarCampoCupom(true)}
+                          className="text-[11px] font-medium text-[#8b7355] hover:text-[#1d3026] inline-flex items-center gap-1.5"
+                        >
+                          <IconTag className="w-3.5 h-3.5" />
+                          Possui cupom de desconto?
+                        </button>
+                      ) : (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="Código do cupom"
+                            value={cupomDigitado}
+                            onChange={(e) => setCupomDigitado(e.target.value.toUpperCase())}
+                            className="flex-1 px-3 py-2 bg-white border border-[#1d3026]/15 rounded-lg outline-none focus:border-[#c5a880] text-xs font-medium uppercase tracking-widest text-[#1d3026]"
+                          />
+                          <button
+                            type="button"
+                            onClick={validarCupomServidor}
+                            disabled={validandoCupom || !cupomDigitado}
+                            className="px-4 bg-[#1d3026] text-[#F7F4EE] rounded-lg text-[10px] font-medium uppercase tracking-[0.14em] hover:bg-[#2a4336] transition-colors disabled:opacity-50"
+                          >
+                            {validandoCupom ? '...' : 'Aplicar'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* RODAPÉ DA SACOLA */}
-            {etapaCheckout < 2 && carrinho.length > 0 && (
-              <div className="p-6 border-t border-[#1d3026]/10 bg-white space-y-3 relative z-20">
+            {/* RODAPÉ FIXO DA SACOLA */}
+            {!pedidoFinalizado && carrinho.length > 0 && (
+              <div className="p-5 sm:p-6 border-t border-[#1d3026]/10 bg-white space-y-3 relative z-20">
                 {calculosCarrinho.descontoCupom > 0 && (
                   <div className="flex justify-between items-center text-emerald-800 text-xs">
                     <span>Cupom promocional</span>
@@ -2394,17 +2662,13 @@ export default function HomeLoja() {
                   </div>
                 )}
 
-                {freteSelecionado && (
-                  <div className="flex justify-between items-center text-gray-600 text-xs">
-                    <span>{freteSelecionado.nome}</span>
-                    <span className="font-medium text-[#1d3026]">
-                      {freteSelecionado.valor === 0 ? 'Grátis' : Number(freteSelecionado.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                <div className="flex justify-between items-end">
+                  <div>
+                    <span className="text-[11px] text-gray-500 font-semibold uppercase tracking-[0.14em] block">Total</span>
+                    <span className="text-[10px] text-gray-400">
+                      {freteSelecionado?.valor === 0 ? 'Retirada grátis' : `Inclui ${freteSelecionado?.nome}`}
                     </span>
                   </div>
-                )}
-
-                <div className="flex justify-between items-end pt-3 border-t border-[#1d3026]/10">
-                  <span className="text-[11px] text-gray-500 font-semibold uppercase tracking-[0.14em]">Total</span>
                   <div className="text-right">
                     {calculosCarrinho.descontoCupom > 0 && (
                       <p className="text-xs text-gray-400 line-through">
@@ -2417,26 +2681,33 @@ export default function HomeLoja() {
                   </div>
                 </div>
 
-                {etapaCheckout === 0 ? (
-                  <button
-                    onClick={() => {
-                      if (!freteSelecionado) return mostrarToast('Selecione uma opção de retirada ou entrega.', 'aviso');
-                      verificarLoginEAvancar('CHECKOUT');
-                    }}
-                    className="w-full bg-[#1d3026] text-[#F7F4EE] hover:bg-[#2a4336] font-medium py-4 rounded-lg transition-colors text-xs uppercase tracking-[0.18em]"
-                  >
-                    Avançar para Pagamento
-                  </button>
-                ) : (
-                  <div className="flex gap-2.5">
-                    <button onClick={() => setEtapaCheckout(0)} disabled={processando} className="w-1/3 bg-white text-[#1d3026] border border-[#1d3026]/20 font-medium py-3.5 rounded-lg hover:bg-[#F7F4EE] text-xs uppercase tracking-[0.14em]">
-                      Voltar
-                    </button>
-                    <button type="submit" form="formCheckout" disabled={processando} className="w-2/3 bg-[#1d3026] text-[#F7F4EE] hover:bg-[#2a4336] font-medium py-3.5 rounded-lg transition-colors text-xs uppercase tracking-[0.16em] flex justify-center items-center">
-                      {processando ? <IconSpinner className="w-4 h-4" /> : 'Confirmar Pedido'}
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={processando}
+                  onClick={finalizarEPagar}
+                  className="w-full bg-[#c5a880] hover:bg-[#d6bc97] text-[#1d3026] border border-[#1d3026]/15 py-4 px-5 rounded-xl shadow-lg shadow-[#1d3026]/10 transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-0.5 disabled:opacity-60"
+                >
+                  {processando ? (
+                    <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em]">
+                      <IconSpinner className="w-4 h-4" />
+                      Preparando pagamento...
+                    </span>
+                  ) : clienteLogado ? (
+                    <>
+                      <span className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-[0.16em]">
+                        <IconCreditCard className="w-4 h-4" />
+                        Finalizar e Pagar
+                      </span>
+                      <span className="text-[10px] font-medium text-[#1d3026]/80">
+                        PIX ou Cartão de Crédito
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs font-bold uppercase tracking-[0.16em]">
+                      Entrar para Finalizar Compra
+                    </span>
+                  )}
+                </button>
               </div>
             )}
           </div>
@@ -2447,7 +2718,6 @@ export default function HomeLoja() {
       <footer className="bg-[#14231b] text-[#F7F4EE]/80 pt-16 pb-10 mt-auto border-t border-[#c5a880]/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-white/10">
-            {/* COLUNA 1: MARCA */}
             <div className="space-y-3">
               <h4 className="font-tradicional text-2xl text-white italic font-medium">Ótica Elos</h4>
               <p className="text-xs leading-relaxed text-white/65">
@@ -2456,7 +2726,6 @@ export default function HomeLoja() {
               <p className="text-[11px] text-white/45 pt-1">CNPJ: 52.294.947/0001-56</p>
             </div>
 
-            {/* COLUNA 2: CATEGORIAS */}
             <div>
               <h5 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c5a880] mb-4">Catálogo</h5>
               <ul className="space-y-2.5 text-xs">
@@ -2473,7 +2742,6 @@ export default function HomeLoja() {
               </ul>
             </div>
 
-            {/* COLUNA 3: ATENDIMENTO E POLÍTICAS */}
             <div>
               <h5 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c5a880] mb-4">Atendimento</h5>
               <ul className="space-y-2.5 text-xs">
@@ -2490,7 +2758,7 @@ export default function HomeLoja() {
                 </li>
                 <li>
                   <button
-                    onClick={() => verificarLoginEAvancar('HISTORICO')}
+                    onClick={() => abrirAreaCliente('MEUS_PEDIDOS')}
                     className="text-white/70 hover:text-white transition-colors"
                   >
                     Acompanhar Meus Pedidos
@@ -2507,7 +2775,6 @@ export default function HomeLoja() {
               </ul>
             </div>
 
-            {/* COLUNA 4: LOJA FÍSICA & PAGAMENTO */}
             <div className="space-y-4">
               <h5 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c5a880]">Loja Física</h5>
               <a
