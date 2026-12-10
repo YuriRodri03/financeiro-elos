@@ -17,6 +17,13 @@ const CATEGORIAS = [
   { id: 'ACESSÓRIOS', label: 'Acessórios' }
 ];
 
+const LINK_GOOGLE_MAPS =
+  'https://www.google.com/maps/search/?api=1&query=Rua+Viriato+Ribeiro,+321A+-+Bela+Vista,+Fortaleza+-+CE';
+
+const LINK_WHATSAPP_RETIRADA =
+  'https://wa.me/5585985506571?text=' +
+  encodeURIComponent('Olá! Gostaria de saber mais sobre a retirada gratuita na loja da Bela Vista.');
+
 // =======================================================
 // HELPER ÚNICO DE IMAGEM (Cache compartilhado em toda a loja)
 // =======================================================
@@ -80,6 +87,13 @@ const IconArrowRight = ({ className = 'w-4 h-4' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <line x1="5" y1="12" x2="19" y2="12" />
     <polyline points="12 5 19 12 12 19" />
+  </svg>
+);
+
+const IconArrowUpRight = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="7" y1="17" x2="17" y2="7" />
+    <polyline points="7 7 17 7 17 17" />
   </svg>
 );
 
@@ -180,8 +194,7 @@ const IconSpinner = ({ className = 'w-4 h-4' }) => (
 function SkeletonLoja() {
   return (
     <div className="min-h-screen bg-[#F7F4EE]">
-      <div className="h-9 bg-[#14231b]" />
-      <div className="h-16 bg-[#F7F4EE] border-b border-[#1d3026]/10 px-6 flex items-center justify-between max-w-7xl mx-auto">
+      <div className="h-[68px] bg-[#F7F4EE] border-b border-[#1d3026]/10 px-6 flex items-center justify-between max-w-7xl mx-auto">
         <div className="h-6 w-32 bg-[#1d3026]/10 rounded animate-pulse" />
         <div className="flex gap-4">
           <div className="h-8 w-20 bg-[#1d3026]/10 rounded animate-pulse" />
@@ -192,7 +205,6 @@ function SkeletonLoja() {
       <div className="bg-[#1d3026] py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-5">
-            <div className="h-3 w-40 bg-white/10 rounded animate-pulse" />
             <div className="h-14 w-3/4 bg-white/10 rounded animate-pulse" />
             <div className="h-4 w-2/3 bg-white/10 rounded animate-pulse" />
             <div className="flex gap-3 pt-4">
@@ -749,13 +761,9 @@ function HeroEditorial({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           {/* COLUNA EDITORIAL ESQUERDA */}
           <div className="lg:col-span-6 space-y-6 text-center lg:text-left">
-            <p className="text-[11px] uppercase tracking-[0.26em] text-[#c5a880] font-medium">
-              Curadoria Óptica • Fortaleza
-            </p>
-
             <h1 className="font-tradicional text-4xl sm:text-5xl lg:text-6xl italic font-normal leading-[1.08] text-white">
-              Design autoral para <br className="hidden sm:block" />
-              <span className="text-[#e6d0a7]">o seu olhar diário.</span>
+              Mais que óculos, <br className="hidden sm:block" />
+              <span className="text-[#e6d0a7]">criando um elo com você.</span>
             </h1>
 
             <p className="text-sm md:text-base text-[#F7F4EE]/75 max-w-lg mx-auto lg:mx-0 leading-relaxed">
@@ -781,10 +789,10 @@ function HeroEditorial({
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-4 pt-6 mt-6 border-t border-white/10 max-w-md mx-auto lg:mx-0 text-left">
+            <div className="grid grid-cols-3 gap-4 pt-6 mt-6 border-t border-white/10 max-w-lg mx-auto lg:mx-0 text-left">
               <div>
                 <p className="text-xs font-semibold text-[#e6d0a7]">Retirada Grátis</p>
-                <p className="text-[11px] text-white/60 mt-0.5">Bela Vista, CE</p>
+                <p className="text-[11px] text-white/60 mt-0.5">Bela Vista, Fortaleza - CE</p>
               </div>
               <div>
                 <p className="text-xs font-semibold text-[#e6d0a7]">Lentes Sob Medida</p>
@@ -971,22 +979,54 @@ function SecaoLojaFisica() {
             </p>
           </div>
 
-          <div className="lg:col-span-5 bg-white/5 border border-white/15 rounded-xl p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <IconMapPin className="w-4 h-4 text-[#c5a880] mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-white">Unidade Bela Vista</p>
-                <p className="text-xs text-white/75 mt-0.5">Rua Viriato Ribeiro, 321A — Fortaleza, CE</p>
+          <div className="lg:col-span-5 bg-white/5 border border-white/15 rounded-xl p-6 space-y-3">
+            <a
+              href={LINK_GOOGLE_MAPS}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-start justify-between gap-3 p-3 -m-1 rounded-lg hover:bg-white/10 transition-colors"
+            >
+              <div className="flex items-start gap-3">
+                <IconMapPin className="w-4 h-4 text-[#c5a880] mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="text-xs font-semibold text-white group-hover:text-[#e6d0a7] transition-colors">
+                    Unidade Bela Vista
+                  </p>
+                  <p className="text-xs text-white/75 mt-0.5">
+                    Rua Viriato Ribeiro, 321A — Fortaleza, CE
+                  </p>
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-[#c5a880] inline-block mt-1">
+                    Ver no Google Maps
+                  </span>
+                </div>
               </div>
-            </div>
+              <IconArrowUpRight className="w-4 h-4 text-[#c5a880] flex-shrink-0 mt-0.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            </a>
 
-            <div className="flex items-start gap-3">
-              <IconStore className="w-4 h-4 text-[#c5a880] mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-white">Retirada Gratuita</p>
-                <p className="text-xs text-white/75 mt-0.5">Compre no site e retire sem custo de frete na loja.</p>
+            <div className="h-px bg-white/10" />
+
+            <a
+              href={LINK_WHATSAPP_RETIRADA}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-start justify-between gap-3 p-3 -m-1 rounded-lg hover:bg-white/10 transition-colors"
+            >
+              <div className="flex items-start gap-3">
+                <IconStore className="w-4 h-4 text-[#c5a880] mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="text-xs font-semibold text-white group-hover:text-[#e6d0a7] transition-colors">
+                    Retirada Gratuita
+                  </p>
+                  <p className="text-xs text-white/75 mt-0.5">
+                    Compre no site e retire sem custo de frete na loja.
+                  </p>
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-[#c5a880] inline-block mt-1">
+                    Tirar dúvidas no WhatsApp
+                  </span>
+                </div>
               </div>
-            </div>
+              <IconArrowUpRight className="w-4 h-4 text-[#c5a880] flex-shrink-0 mt-0.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            </a>
 
             <a
               href="https://wa.me/5585985506571"
@@ -1519,11 +1559,6 @@ export default function HomeLoja() {
         />
       )}
 
-      {/* BARRA DE AVISOS SUPERIOR */}
-      <div className="bg-[#14231b] text-[#e6d0a7] text-[10px] sm:text-[11px] tracking-[0.14em] uppercase py-2 px-4 text-center border-b border-white/10">
-        Retirada gratuita na Bela Vista &nbsp;•&nbsp; Lentes com grau via WhatsApp &nbsp;•&nbsp; PIX e Cartão
-      </div>
-
       {/* NAVBAR EDITORIAL */}
       <header className="sticky top-0 z-[60] bg-[#F7F4EE]/95 backdrop-blur-md border-b border-[#1d3026]/10 h-[68px] flex items-center">
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 flex justify-between items-center">
@@ -1532,17 +1567,16 @@ export default function HomeLoja() {
             onClick={() => setAbaAtiva('VITRINE')}
             className="flex items-center gap-3 text-left group"
           >
-            <div className="w-9 h-9 rounded-full bg-[#1d3026] flex items-center justify-center flex-shrink-0">
-              <img src="/favicon.png" alt="Logo Ótica Elos" className="w-5 h-5 object-contain" />
+            <div className="w-9 h-9 rounded-full overflow-hidden bg-[#1d3026] border border-[#1d3026]/15 flex items-center justify-center flex-shrink-0">
+              <img
+                src="/favicon.png"
+                alt="Logo Ótica Elos"
+                className="w-full h-full object-cover rounded-full"
+              />
             </div>
-            <div>
-              <span className="font-tradicional text-xl sm:text-2xl italic font-semibold text-[#1d3026] block leading-none">
-                Ótica Elos
-              </span>
-              <span className="text-[9px] uppercase tracking-[0.22em] text-[#8b7355] hidden sm:block mt-0.5">
-                Boutique Óptica
-              </span>
-            </div>
+            <span className="font-tradicional text-xl sm:text-2xl italic font-semibold text-[#1d3026] leading-none">
+              Ótica Elos
+            </span>
           </button>
 
           <div className="flex items-center gap-4 md:gap-6">
@@ -2348,10 +2382,15 @@ export default function HomeLoja() {
             {/* COLUNA 4: LOJA FÍSICA & PAGAMENTO */}
             <div className="space-y-4">
               <h5 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c5a880]">Loja Física</h5>
-              <p className="text-xs text-white/70 leading-relaxed">
+              <a
+                href={LINK_GOOGLE_MAPS}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-white/70 hover:text-white leading-relaxed block transition-colors"
+              >
                 Rua Viriato Ribeiro, 321A<br />
                 Bela Vista — Fortaleza, CE
-              </p>
+              </a>
               <div className="pt-2">
                 <p className="text-[10px] uppercase tracking-[0.16em] text-white/45 mb-2">Pagamento Seguro</p>
                 <div className="flex flex-wrap gap-2 text-[10px] uppercase tracking-wider text-white/75">
