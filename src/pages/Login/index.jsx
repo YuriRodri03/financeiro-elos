@@ -414,7 +414,6 @@ export default function Login({ onLogin }) {
                 </div>
                 <div>
                   <span className="font-tradicional italic text-xl text-white block leading-none">Ótica Elos</span>
-                  <span className="text-[9px] uppercase tracking-[0.22em] text-[#c5a880] block mt-1">Boutique Óptica</span>
                 </div>
               </div>
 
